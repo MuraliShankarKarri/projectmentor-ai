@@ -1,0 +1,303 @@
+rules_version = '2';
+
+// ============================================================================
+// Assumed Data Model
+// ============================================================================
+//
+// This security rules file assumes the following Cloud Firestore structure
+// for ProjectMentor AI:
+//
+// 1. Collection: users
+//    Document ID: {userId} (must match authenticated request.auth.uid)
+//    Fields (all optional on partial create/merge; strictly typed & bounded):
+//      - name: string (max 120 chars) - Student's display/full name
+//      - degree: string (max 150 chars) - Academic degree (e.g., B.Tech, M.Sc)
+//      - branch: string (max 150 chars) - Field/major (e.g., CSE, AI/ML)
+//      - skills: list (max 100 items) - Student's technical skills
+//      - interests: list (max 100 items) - Areas of interest
+//      - preferredTechnologies: list (max 100 items) - Preferred tools/frameworks
+//      - experienceLevel: string (max 80 chars) - Self-reported experience level
+//      - availableDuration: string (max 80 chars) - Available project duration
+//      - preferredDifficulty: string (max 80 chars) - Preferred project difficulty
+//      - updatedAt: timestamp | ISO-8601 date string - Last profile update time
+//      - createdAt: timestamp | ISO-8601 date string (immutable once set)
+//      - uid: string (optional, must equal userId, immutable once set)
+//      - email: string (optional, valid email format, max 254 chars)
+//      - displayName: string (optional, max 120 chars)
+//      - photoURL: string (optional, http/https URL, max 2048 chars)
+//
+// 2. Subcollection: users/{userId}/projects
+//    Document ID: {projectId} (scoped strictly under owning userId)
+//    Fields (supports full saves and partial merge/update operations):
+//      - id: string (1..128 chars, immutable once set)
+//      - title: string (required, 1..300 chars)
+//      - status: string (required, enum: 'Idea' | 'Planning' | 'Development' | 'Testing' | 'Completed')
+//      - description: string (optional, max 15000 chars)
+//      - problemStatement: string (optional, max 15000 chars)
+//      - objectives: string | list | map (optional, bounded)
+//      - targetUsers: string | list | map (optional, bounded)
+//      - features: string | list | map (optional, bounded)
+//      - advancedFeatures: string | list | map (optional, bounded)
+//      - technologyStack: string | list | map (optional, bounded)
+//      - aiTechniques: string | list | map (optional, bounded)
+//      - datasetSuggestions: string | list | map (optional, bounded)
+//      - architecture: string | list | map (optional, bounded)
+//      - developmentRoadmap: string | list | map (optional, bounded)
+//      - testingStrategy: string | list | map (optional, bounded)
+//      - deploymentStrategy: string | list | map (optional, bounded)
+//      - difficulty: string (optional, max 80 chars)
+//      - timeline: string (optional, max 120 chars)
+//      - futureImprovements: string | list | map (optional, bounded)
+//      - risks: string | list | map (optional, bounded)
+//      - nonFunctionalRequirements: string | list | map (optional, bounded)
+//      - modules: string | list | map (optional, bounded)
+//      - databaseDesign: string | list | map (optional, bounded)
+//      - aiMlPipeline: string | list | map (optional, bounded)
+//      - feasibility: string | list | map (optional, bounded)
+//      - completedTasks: list | map (optional, max 300 entries)
+//      - progressPercent: number (optional, 0 <= progressPercent <= 100)
+//      - domain: string (optional, max 150 chars)
+//      - savedAt: timestamp | ISO-8601 date string (optional)
+//      - createdAt: timestamp | ISO-8601 date string (optional, immutable once set)
+//      - updatedAt: timestamp | ISO-8601 date string (optional)
+//      - uid / userId: string (optional, must equal userId, immutable once set)
+//
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------------
+    // Helper Functions
+    // ------------------------------------------------------------------------
+
+    // Check if the request is from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path's userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check that required fields are present in the incoming document state
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Check that the incoming document only contains allowed keys
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Verify UID field (if present) matches path owner on create
+    function uidUnchanged(userId) {
+      return !('uid' in request.resource.data) ||
+             (request.resource.data.uid is string && request.resource.data.uid == userId);
+    }
+
+    // Verify UID field (if previously present) cannot be modified on update
+    function uidNotModified() {
+      return !('uid' in resource.data) ||
+             ('uid' in request.resource.data && request.resource.data.uid == resource.data.uid);
+    }
+
+    // Ensure a field is immutable once set in the existing document
+    function isImmutableIfSet(field) {
+      return !(field in resource.data) ||
+             (field in request.resource.data && request.resource.data[field] == resource.data[field]);
+    }
+
+    // Validate bounded string (allows empty string)
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // Validate bounded non-empty string
+    function isValidNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate HTTP/HTTPS URL format
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() <= 2048 &&
+             (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validate Firestore timestamp, positive epoch ms integer, or ISO-8601 date string
+    function isValidTimestampValue(val) {
+      return val is timestamp ||
+             (val is int && val > 0) ||
+             (val is string &&
+              val.size() >= 10 &&
+              val.size() <= 40 &&
+              val.matches("^\\d{4}-\\d{2}-\\d{2}.*"));
+    }
+
+    // Validate list with upper size bound
+    function isValidBoundedList(val, maxItems) {
+      return val is list && val.size() <= maxItems;
+    }
+
+    // Validate map with upper key-count bound
+    function isValidBoundedMap(val, maxKeys) {
+      return val is map && val.keys().size() <= maxKeys;
+    }
+
+    // Validate structured blueprint field (string, list, or map with DoS bounds)
+    function isValidFlexibleField(val, maxStrLen, maxItems, maxKeys) {
+      return isValidString(val, maxStrLen) ||
+             isValidBoundedList(val, maxItems) ||
+             isValidBoundedMap(val, maxKeys);
+    }
+
+    // ------------------------------------------------------------------------
+    // Domain Validators (Used in BOTH create and update)
+    // ------------------------------------------------------------------------
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().size() > 0 &&
+             hasOnlyAllowedFields([
+               'name',
+               'degree',
+               'branch',
+               'skills',
+               'interests',
+               'preferredTechnologies',
+               'experienceLevel',
+               'availableDuration',
+               'preferredDifficulty',
+               'updatedAt',
+               'createdAt',
+               'uid',
+               'email',
+               'displayName',
+               'photoURL'
+             ]) &&
+             (!('name' in data) || isValidString(data.name, 120)) &&
+             (!('degree' in data) || isValidString(data.degree, 150)) &&
+             (!('branch' in data) || isValidString(data.branch, 150)) &&
+             (!('skills' in data) || isValidBoundedList(data.skills, 100)) &&
+             (!('interests' in data) || isValidBoundedList(data.interests, 100)) &&
+             (!('preferredTechnologies' in data) || isValidBoundedList(data.preferredTechnologies, 100)) &&
+             (!('experienceLevel' in data) || isValidString(data.experienceLevel, 80)) &&
+             (!('availableDuration' in data) || isValidString(data.availableDuration, 80)) &&
+             (!('preferredDifficulty' in data) || isValidString(data.preferredDifficulty, 80)) &&
+             (!('updatedAt' in data) || isValidTimestampValue(data.updatedAt)) &&
+             (!('createdAt' in data) || isValidTimestampValue(data.createdAt)) &&
+             (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+             (!('email' in data) || isValidEmail(data.email)) &&
+             (!('displayName' in data) || isValidString(data.displayName, 120)) &&
+             (!('photoURL' in data) || isValidUrl(data.photoURL));
+    }
+
+    function isValidProjectCore(data, userId) {
+      return hasRequiredFields(['title', 'status']) &&
+             (!('id' in data) || isValidNonEmptyString(data.id, 128)) &&
+             isValidNonEmptyString(data.title, 300) &&
+             (!('description' in data) || isValidString(data.description, 15000)) &&
+             (!('problemStatement' in data) || isValidString(data.problemStatement, 15000)) &&
+             (!('domain' in data) || isValidString(data.domain, 150)) &&
+             (!('difficulty' in data) || isValidString(data.difficulty, 80)) &&
+             (!('timeline' in data) || isValidString(data.timeline, 120)) &&
+             (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+             (!('userId' in data) || (data.userId is string && data.userId == userId));
+    }
+
+    function isValidProjectBlueprint(data) {
+      return (!('objectives' in data) || isValidFlexibleField(data.objectives, 10000, 50, 30)) &&
+             (!('targetUsers' in data) || isValidFlexibleField(data.targetUsers, 10000, 50, 30)) &&
+             (!('features' in data) || isValidFlexibleField(data.features, 15000, 100, 30)) &&
+             (!('advancedFeatures' in data) || isValidFlexibleField(data.advancedFeatures, 15000, 100, 30)) &&
+             (!('technologyStack' in data) || isValidFlexibleField(data.technologyStack, 10000, 100, 30)) &&
+             (!('aiTechniques' in data) || isValidFlexibleField(data.aiTechniques, 10000, 50, 30)) &&
+             (!('datasetSuggestions' in data) || isValidFlexibleField(data.datasetSuggestions, 15000, 50, 30)) &&
+             (!('architecture' in data) || isValidFlexibleField(data.architecture, 25000, 50, 40)) &&
+             (!('developmentRoadmap' in data) || isValidFlexibleField(data.developmentRoadmap, 25000, 50, 40)) &&
+             (!('testingStrategy' in data) || isValidFlexibleField(data.testingStrategy, 15000, 50, 30)) &&
+             (!('deploymentStrategy' in data) || isValidFlexibleField(data.deploymentStrategy, 15000, 50, 30)) &&
+             (!('futureImprovements' in data) || isValidFlexibleField(data.futureImprovements, 15000, 50, 30)) &&
+             (!('risks' in data) || isValidFlexibleField(data.risks, 15000, 50, 30)) &&
+             (!('nonFunctionalRequirements' in data) || isValidFlexibleField(data.nonFunctionalRequirements, 15000, 50, 30)) &&
+             (!('modules' in data) || isValidFlexibleField(data.modules, 20000, 50, 40)) &&
+             (!('databaseDesign' in data) || isValidFlexibleField(data.databaseDesign, 20000, 50, 40)) &&
+             (!('aiMlPipeline' in data) || isValidFlexibleField(data.aiMlPipeline, 20000, 50, 40)) &&
+             (!('feasibility' in data) || isValidFlexibleField(data.feasibility, 15000, 50, 30));
+    }
+
+    function isValidProjectTracking(data) {
+      return data.status is string &&
+             data.status in ['Idea', 'Planning', 'Development', 'Testing', 'Completed'] &&
+             (!('completedTasks' in data) ||
+               isValidBoundedList(data.completedTasks, 300) ||
+               isValidBoundedMap(data.completedTasks, 300)) &&
+             (!('progressPercent' in data) ||
+               (data.progressPercent is number &&
+                data.progressPercent >= 0 &&
+                data.progressPercent <= 100)) &&
+             (!('savedAt' in data) || isValidTimestampValue(data.savedAt)) &&
+             (!('createdAt' in data) || isValidTimestampValue(data.createdAt)) &&
+             (!('updatedAt' in data) || isValidTimestampValue(data.updatedAt));
+    }
+
+    function isValidProject(data, userId) {
+      return data.keys().size() <= 60 &&
+             !data.keys().hasAny(['isAdmin', 'role', 'roles', 'permissions']) &&
+             isValidProjectCore(data, userId) &&
+             isValidProjectBlueprint(data) &&
+             isValidProjectTracking(data);
+    }
+
+    // ------------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------------
+
+    // Student Profile Document: users/{userId}
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       uidUnchanged(userId) &&
+                       isValidUserProfile(request.resource.data, userId);
+
+      allow update: if isOwner(userId) &&
+                       uidNotModified() &&
+                       isImmutableIfSet('createdAt') &&
+                       isValidUserProfile(request.resource.data, userId);
+
+      allow delete: if isOwner(userId);
+
+      // Saved Capstone Projects Subcollection: users/{userId}/projects/{projectId}
+      match /projects/{projectId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         uidUnchanged(userId) &&
+                         isValidProject(request.resource.data, userId);
+
+        allow update: if isOwner(userId) &&
+                         uidNotModified() &&
+                         isImmutableIfSet('id') &&
+                         isImmutableIfSet('userId') &&
+                         isImmutableIfSet('createdAt') &&
+                         isValidProject(request.resource.data, userId);
+
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny all other reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
