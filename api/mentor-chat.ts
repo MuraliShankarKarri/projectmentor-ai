@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleMentorChat, type MentorChatRequestBody } from '../server/geminiHandlers';
+import { handleMentorChat, type MentorChatRequestBody } from '../server/geminiHandlers.js';
 
 interface VercelRequest extends IncomingMessage {
   body?: unknown;
