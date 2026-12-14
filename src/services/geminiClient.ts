@@ -191,9 +191,17 @@ export function sanitizeProjectIdea(
   const status: ProjectStatus = VALID_STATUSES.includes(statusRaw) ? statusRaw : 'Idea';
 
   const roadmap = sanitizeRoadmap(obj.developmentRoadmap);
-  const totalTasks = roadmap.reduce((acc, phase) => acc + phase.tasks.length, 0);
+  const validTaskKeys = new Set<string>();
+  roadmap.forEach((phase, pIdx) => {
+    phase.tasks.forEach((_, tIdx) => {
+      validTaskKeys.add(`${pIdx}:${tIdx}`);
+    });
+  });
+  const totalTasks = validTaskKeys.size;
   const completedTasks = Array.isArray(obj.completedTasks)
-    ? obj.completedTasks.filter((t): t is string => typeof t === 'string')
+    ? obj.completedTasks.filter(
+        (t): t is string => typeof t === 'string' && validTaskKeys.has(t)
+      )
     : [];
   const progressPercent =
     totalTasks > 0

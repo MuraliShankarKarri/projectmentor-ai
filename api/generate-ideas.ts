@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleGenerateIdeas } from '../server/geminiHandlers.js';
+import {
+  handleGenerateIdeas,
+  MissingApiKeyError,
+  RequestValidationError,
+} from '../server/geminiHandlers.js';
 import type { IdeaGeneratorInput } from '../src/types/project';
 
 interface VercelRequest extends IncomingMessage {
@@ -18,12 +22,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  let body: unknown;
   try {
-    const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as IdeaGeneratorInput;
-    const result = await handleGenerateIdeas(body);
+    body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+  } catch {
+    res.status(400).json({ error: 'Request body must be valid JSON.' });
+    return;
+  }
+
+  try {
+    const result = await handleGenerateIdeas(body as IdeaGeneratorInput);
     res.status(200).json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to generate capstone ideas.';
-    res.status(500).json({ error: message });
+    if (err instanceof RequestValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof MissingApiKeyError) {
+      res.status(503).json({ error: 'The AI service is not configured on this deployment.' });
+      return;
+    }
+    console.error('generate-ideas failed:', err);
+    res.status(500).json({ error: 'Failed to generate capstone ideas.' });
   }
 }

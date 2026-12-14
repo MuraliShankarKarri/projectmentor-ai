@@ -100,23 +100,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      if (name.trim()) {
-        await updateProfile(cred.user, { displayName: name.trim() });
+      try {
+        if (name.trim()) {
+          await updateProfile(cred.user, { displayName: name.trim() });
+        }
+        const starterProfile: StudentProfile = {
+          name: name.trim(),
+          degree: 'B.Tech / B.E.',
+          branch: 'Computer Science & Engineering',
+          skills: [],
+          interests: [],
+          preferredTechnologies: [],
+          experienceLevel: 'Intermediate',
+          availableDuration: '3–4 months',
+          preferredDifficulty: 'Intermediate',
+          updatedAt: new Date().toISOString(),
+        };
+        const saved = await saveStudentProfile(cred.user.uid, starterProfile);
+        setStudentProfile(saved);
+      } catch {
+        // The account exists at this point; profile setup is optional and can be retried
+        // from the Student Academic Profile modal.
       }
-      const starterProfile: StudentProfile = {
-        name: name.trim(),
-        degree: 'B.Tech / B.E.',
-        branch: 'Computer Science & Engineering',
-        skills: [],
-        interests: [],
-        preferredTechnologies: [],
-        experienceLevel: 'Intermediate',
-        availableDuration: '3–4 months',
-        preferredDifficulty: 'Intermediate',
-        updatedAt: new Date().toISOString(),
-      };
-      const saved = await saveStudentProfile(cred.user.uid, starterProfile);
-      setStudentProfile(saved);
     } catch (err) {
       throw new Error(mapFirebaseError(err));
     }

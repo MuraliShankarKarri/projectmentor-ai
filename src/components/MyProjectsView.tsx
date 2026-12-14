@@ -132,7 +132,7 @@ export function MyProjectsView({
       });
     });
 
-    return list.slice(0, 12);
+    return list;
   }, [projects]);
 
   // Derived recent activity feed from saved project metadata

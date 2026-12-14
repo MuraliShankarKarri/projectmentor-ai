@@ -31,8 +31,8 @@ const SUGGESTED_PROMPTS = [
 ];
 
 export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalProps) {
-  const { studentProfile } = useAuth();
-  const storageKey = `mentor_chat_${project.id}`;
+  const { user, studentProfile } = useAuth();
+  const storageKey = `mentor_chat_${user?.uid ?? 'guest'}_${project.id}`;
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -41,6 +41,7 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
   const [confirmClear, setConfirmClear] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const loadedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -52,6 +53,7 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
         const parsed = JSON.parse(saved) as ChatMessage[];
         if (Array.isArray(parsed)) {
           setMessages(parsed);
+          loadedKeyRef.current = storageKey;
           return;
         }
       }
@@ -59,14 +61,17 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
       // Ignore malformed localStorage
     }
     setMessages([]);
+    loadedKeyRef.current = storageKey;
   }, [isOpen, storageKey]);
 
   useEffect(() => {
     if (!isOpen) return;
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify(messages));
-    } catch {
-      // Ignore storage quota issues
+    if (loadedKeyRef.current === storageKey) {
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(messages));
+      } catch {
+        // Ignore storage quota issues
+      }
     }
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isOpen, storageKey]);

@@ -147,11 +147,12 @@ export function IdeaGeneratorView({
 
     if (studentProfile.interests.length > 0) {
       setInterests(studentProfile.interests.join(', '));
-      const matchedDomain = DOMAIN_OPTIONS.find((d) =>
-        studentProfile.interests.some((int) =>
-          int.toLowerCase().includes(d.label.toLowerCase())
-        )
-      );
+      const asTokenText = (value: string) =>
+        ` ${value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+      const matchedDomain = DOMAIN_OPTIONS.find((d) => {
+        const label = asTokenText(d.label);
+        return studentProfile.interests.some((int) => asTokenText(int).includes(label));
+      });
       if (matchedDomain) setDomain(matchedDomain.id);
     }
     if (studentProfile.skills.length > 0) {

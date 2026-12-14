@@ -1,5 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleMentorChat, type MentorChatRequestBody } from '../server/geminiHandlers.js';
+import {
+  handleMentorChat,
+  MissingApiKeyError,
+  RequestValidationError,
+  type MentorChatRequestBody,
+} from '../server/geminiHandlers.js';
 
 interface VercelRequest extends IncomingMessage {
   body?: unknown;
@@ -17,14 +22,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  let body: unknown;
   try {
-    const body = (
-      typeof req.body === 'string' ? JSON.parse(req.body) : req.body
-    ) as MentorChatRequestBody;
-    const result = await handleMentorChat(body);
+    body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+  } catch {
+    res.status(400).json({ error: 'Request body must be valid JSON.' });
+    return;
+  }
+
+  try {
+    const result = await handleMentorChat(body as MentorChatRequestBody);
     res.status(200).json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to get AI mentor reply.';
-    res.status(500).json({ error: message });
+    if (err instanceof RequestValidationError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err instanceof MissingApiKeyError) {
+      res.status(503).json({ error: 'The AI service is not configured on this deployment.' });
+      return;
+    }
+    console.error('mentor-chat failed:', err);
+    res.status(500).json({ error: 'Failed to get AI mentor reply.' });
   }
 }

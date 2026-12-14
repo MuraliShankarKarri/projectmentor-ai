@@ -55,8 +55,8 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
         await signUpWithEmail(name, email, password);
         showToast('success', 'Account created', 'Your academic workspace is ready.');
       }
-      onClose();
       onSuccess?.();
+      onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Authentication failed.';
       setError(msg);
@@ -71,8 +71,8 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
     try {
       await signInWithGoogle();
       showToast('success', 'Signed in with Google', 'Your cloud workspace is synced.');
-      onClose();
       onSuccess?.();
+      onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
       setError(msg);
