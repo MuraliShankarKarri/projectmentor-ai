@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+:root {
+  --pm-navy: #1B1E4A;
+  --pm-navy-deep: #14173B;
+  --pm-stone: #AFAEA2;
+  --pm-crimson: #D21319;
+  --pm-crimson-hover: #B50F15;
+  --pm-bg: #F7F6F1;
+  --pm-surface: #FFFFFF;
+  --pm-muted-bg: #EFEEE8;
+  --pm-border: #E5E3DA;
+  --pm-text-primary: #1B1E4A;
+  --pm-text-secondary: #686979;
+}
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--pm-bg);
+    color: var(--pm-text-primary);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--pm-crimson);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--pm-muted-bg);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--pm-stone);
+    border-radius: 6px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--pm-text-secondary);
+  }
+}
+
+/* Consistent editorial button & surface primitives */
+.pm-btn-primary {
+  background-color: var(--pm-crimson);
+  color: #FFFFFF;
+  border-radius: 8px;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.pm-btn-primary:hover:not(:disabled) {
+  background-color: var(--pm-crimson-hover);
+}
+
+.pm-btn-secondary {
+  background-color: var(--pm-surface);
+  color: var(--pm-navy);
+  border: 1px solid var(--pm-border);
+  border-radius: 8px;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.pm-btn-secondary:hover:not(:disabled) {
+  background-color: var(--pm-muted-bg);
+  border-color: var(--pm-stone);
+}
+
+.pm-card {
+  background-color: var(--pm-surface);
+  border: 1px solid var(--pm-border);
+  border-radius: 10px;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #1B1E4A !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+  }
+}
