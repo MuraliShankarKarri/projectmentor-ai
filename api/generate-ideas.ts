@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleGenerateIdeas } from '../server/geminiHandlers';
+import { handleGenerateIdeas } from '../server/geminiHandlers.js';
 import type { IdeaGeneratorInput } from '../src/types/project';
 
 interface VercelRequest extends IncomingMessage {
