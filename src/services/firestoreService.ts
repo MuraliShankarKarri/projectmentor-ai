@@ -9,17 +9,18 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured, mapFirebaseError } from '../lib/firebase';
+import { getDb, isFirebaseConfigured, mapFirebaseError } from '../lib/firebase';
 import { sanitizeProjectIdea } from './geminiClient';
 import type { ChatMessage, ProjectIdea, ProjectStatus, StudentProfile } from '../types/project';
 
 function requireFirestore() {
-  if (!isFirebaseConfigured || !db) {
+  const firestore = isFirebaseConfigured ? getDb() : null;
+  if (!firestore) {
     throw new Error(
       'Firebase is not configured yet. Add your VITE_FIREBASE_* keys to .env to enable cloud sync.'
     );
   }
-  return db;
+  return firestore;
 }
 
 export async function getStudentProfile(userId: string): Promise<StudentProfile | null> {
