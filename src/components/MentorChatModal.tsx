@@ -9,7 +9,13 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { isFirebaseConfigured } from '../lib/firebase';
 import { askProjectMentor } from '../services/geminiClient';
+import {
+  deleteChatHistory,
+  loadChatHistory,
+  saveChatHistory,
+} from '../services/firestoreService';
 import type { ChatMessage, ProjectIdea } from '../types/project';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
@@ -32,49 +38,88 @@ const SUGGESTED_PROMPTS = [
 
 export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalProps) {
   const { user, studentProfile } = useAuth();
-  const storageKey = `mentor_chat_${user?.uid ?? 'guest'}_${project.id}`;
+  const userId = user?.uid ?? null;
+  // Signed-in users persist to Firestore; guests keep a local draft so the demo works without keys.
+  const syncToFirestore = Boolean(userId && isFirebaseConfigured);
+  const conversationKey = `${userId ?? 'guest'}_${project.id}`;
+  const localKey = `mentor_chat_${userId ?? 'guest'}_${project.id}`;
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const loadedKeyRef = useRef<string | null>(null);
 
+  // Load the saved conversation for this project whenever the modal opens.
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
+    loadedKeyRef.current = null;
     setError(null);
     setConfirmClear(false);
-    try {
-      const saved = window.localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved) as ChatMessage[];
-        if (Array.isArray(parsed)) {
-          setMessages(parsed);
-          loadedKeyRef.current = storageKey;
-          return;
-        }
-      }
-    } catch {
-      // Ignore malformed localStorage
-    }
     setMessages([]);
-    loadedKeyRef.current = storageKey;
-  }, [isOpen, storageKey]);
 
+    if (!syncToFirestore || !userId) {
+      try {
+        const saved = window.localStorage.getItem(localKey);
+        if (saved) {
+          const parsed = JSON.parse(saved) as ChatMessage[];
+          if (Array.isArray(parsed)) setMessages(parsed);
+        }
+      } catch {
+        // Ignore malformed localStorage
+      }
+      loadedKeyRef.current = conversationKey;
+      return;
+    }
+
+    setHistoryLoading(true);
+    loadChatHistory(userId, project.id, project.title)
+      .then((history) => {
+        if (cancelled) return;
+        setMessages(history);
+        // Only enable saving once the stored conversation is known, so a failed
+        // read can never overwrite history with an empty array.
+        loadedKeyRef.current = conversationKey;
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg =
+          err instanceof Error ? err.message : 'Could not load your saved mentor conversation.';
+        setError(`${msg} New messages in this session will not be saved.`);
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, syncToFirestore, userId, conversationKey, localKey, project.id, project.title]);
+
+  // Persist every change once the conversation is loaded.
   useEffect(() => {
     if (!isOpen) return;
-    if (loadedKeyRef.current === storageKey) {
+    if (loadedKeyRef.current !== conversationKey) return;
+
+    if (syncToFirestore && userId) {
+      void saveChatHistory(userId, project.id, project.title, messages).catch((err) => {
+        const msg = err instanceof Error ? err.message : 'Could not save this conversation.';
+        setError(`Conversation not saved to Firestore. ${msg}`);
+      });
+    } else {
       try {
-        window.localStorage.setItem(storageKey, JSON.stringify(messages));
+        window.localStorage.setItem(localKey, JSON.stringify(messages));
       } catch {
         // Ignore storage quota issues
       }
     }
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isOpen, storageKey]);
+  }, [messages, isOpen, conversationKey, localKey, project.id, project.title, syncToFirestore, userId]);
 
   if (!isOpen) return null;
 
@@ -127,8 +172,14 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
     setMessages([]);
     setConfirmClear(false);
     setError(null);
+    if (syncToFirestore && userId) {
+      void deleteChatHistory(userId, project.id).catch((err) => {
+        const msg = err instanceof Error ? err.message : 'Could not clear the saved conversation.';
+        setError(msg);
+      });
+    }
     try {
-      window.localStorage.removeItem(storageKey);
+      window.localStorage.removeItem(localKey);
     } catch {
       // Ignore
     }
@@ -203,7 +254,12 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
 
         {/* Message List */}
         <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-          {messages.length === 0 ? (
+          {historyLoading ? (
+            <div className="flex items-center justify-center gap-2 py-16 text-xs text-[#686979]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#D21319]" />
+              Loading your saved mentor conversation from Firestore...
+            </div>
+          ) : messages.length === 0 ? (
             <div className="mx-auto max-w-2xl py-6">
               <div className="border-b border-[#E5E3DA] pb-4 text-center">
                 <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#D21319]">

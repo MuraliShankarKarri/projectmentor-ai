@@ -62,6 +62,17 @@ rules_version = '2';
 //      - updatedAt: timestamp | ISO-8601 date string (optional)
 //      - uid / userId: string (optional, must equal userId, immutable once set)
 //
+// 3. Subcollection: users/{userId}/chatSessions/{chatId}
+//    Document ID: {chatId} (the saved project id the conversation belongs to)
+//    Fields:
+//      - chatId: string (1..128 chars, immutable once set, equals the document id)
+//      - projectId: string (optional, max 128 chars)
+//      - projectTitle: string (optional, max 300 chars)
+//      - userId: string (optional, must equal userId, immutable once set)
+//      - messages: list (optional, max 200 entries)
+//      - createdAt: timestamp | ISO-8601 date string (optional, immutable once set)
+//      - updatedAt: timestamp | ISO-8601 date string (optional)
+//
 // ============================================================================
 
 service cloud.firestore {
@@ -257,6 +268,22 @@ service cloud.firestore {
              isValidProjectTracking(data);
     }
 
+    function isValidChatMessageList(messages) {
+      return messages is list && messages.size() <= 200;
+    }
+
+    function isValidChatSession(data, userId) {
+      return data.keys().size() <= 8 &&
+             !data.keys().hasAny(['isAdmin', 'role', 'roles', 'permissions']) &&
+             (!('chatId' in data) || isValidNonEmptyString(data.chatId, 128)) &&
+             (!('projectId' in data) || isValidNonEmptyString(data.projectId, 128)) &&
+             (!('projectTitle' in data) || isValidString(data.projectTitle, 300)) &&
+             (!('userId' in data) || (data.userId is string && data.userId == userId)) &&
+             (!('messages' in data) || isValidChatMessageList(data.messages)) &&
+             (!('createdAt' in data) || isValidTimestampValue(data.createdAt)) &&
+             (!('updatedAt' in data) || isValidTimestampValue(data.updatedAt));
+    }
+
     // ------------------------------------------------------------------------
     // Collection Rules
     // ------------------------------------------------------------------------
@@ -290,6 +317,22 @@ service cloud.firestore {
                          isImmutableIfSet('userId') &&
                          isImmutableIfSet('createdAt') &&
                          isValidProject(request.resource.data, userId);
+
+        allow delete: if isOwner(userId);
+      }
+
+      // AI Mentor conversation history: users/{userId}/chatSessions/{chatId}
+      match /chatSessions/{chatId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         request.resource.data.chatId == chatId &&
+                         isValidChatSession(request.resource.data, userId);
+
+        allow update: if isOwner(userId) &&
+                         isImmutableIfSet('chatId') &&
+                         isImmutableIfSet('createdAt') &&
+                         isValidChatSession(request.resource.data, userId);
 
         allow delete: if isOwner(userId);
       }

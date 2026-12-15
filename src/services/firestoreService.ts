@@ -11,7 +11,7 @@ import {
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured, mapFirebaseError } from '../lib/firebase';
 import { sanitizeProjectIdea } from './geminiClient';
-import type { ProjectIdea, ProjectStatus, StudentProfile } from '../types/project';
+import type { ChatMessage, ProjectIdea, ProjectStatus, StudentProfile } from '../types/project';
 
 function requireFirestore() {
   if (!isFirebaseConfigured || !db) {
@@ -142,6 +142,145 @@ export async function deleteProjectFromFirestore(
   try {
     const firestore = requireFirestore();
     const ref = doc(firestore, 'users', userId, 'projects', projectId);
+    await deleteDoc(ref);
+  } catch (err) {
+    throw new Error(mapFirebaseError(err));
+  }
+}
+
+/**
+ * Keeps the users/{uid} document in step with the Firebase Auth account.
+ *
+ * The profile fields are written by saveStudentProfile; this adds the identity
+ * fields the brief asks for (uid, email, displayName, photoURL, createdAt) and
+ * creates the document for accounts that have none yet, which is the normal case
+ * for Google sign-in.
+ */
+export async function ensureUserDocument(account: {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+}): Promise<void> {
+  try {
+    const firestore = requireFirestore();
+    const ref = doc(firestore, 'users', account.uid);
+    const snap = await getDoc(ref);
+    const now = new Date().toISOString();
+
+    const identity: Record<string, unknown> = {
+      uid: account.uid,
+      displayName: (account.displayName || '').slice(0, 120),
+      updatedAt: now,
+    };
+    if (account.email) identity.email = account.email;
+    if (account.photoURL) identity.photoURL = account.photoURL;
+
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ...identity,
+        name: (account.displayName || '').slice(0, 120),
+        createdAt: now,
+      });
+      return;
+    }
+
+    // createdAt is immutable once set, so only add it when the document predates it.
+    if (!('createdAt' in snap.data())) {
+      identity.createdAt = now;
+    }
+    await setDoc(ref, identity, { merge: true });
+  } catch (err) {
+    throw new Error(mapFirebaseError(err));
+  }
+}
+
+const MAX_STORED_MESSAGES = 200;
+const MAX_STORED_MESSAGE_CHARS = 8000;
+
+function isChatMessage(value: unknown): value is ChatMessage {
+  if (!value || typeof value !== 'object') return false;
+  const message = value as Record<string, unknown>;
+  return (
+    typeof message.id === 'string' &&
+    (message.role === 'user' || message.role === 'assistant') &&
+    typeof message.content === 'string' &&
+    typeof message.timestamp === 'string'
+  );
+}
+
+/**
+ * Loads the saved mentor conversation for one project from Firestore.
+ * Creates the empty document on first open so createdAt has a single origin.
+ */
+export async function loadChatHistory(
+  userId: string,
+  projectId: string,
+  projectTitle: string
+): Promise<ChatMessage[]> {
+  try {
+    const firestore = requireFirestore();
+    const ref = doc(firestore, 'users', userId, 'chatSessions', projectId);
+    const snap = await getDoc(ref);
+    const now = new Date().toISOString();
+
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        chatId: projectId,
+        projectId,
+        projectTitle: projectTitle.slice(0, 300),
+        userId,
+        messages: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      return [];
+    }
+
+    const raw = snap.data().messages;
+    return Array.isArray(raw) ? raw.filter(isChatMessage) : [];
+  } catch (err) {
+    throw new Error(mapFirebaseError(err));
+  }
+}
+
+/** Persists the mentor conversation for one project. Document id is the project id. */
+export async function saveChatHistory(
+  userId: string,
+  projectId: string,
+  projectTitle: string,
+  messages: ChatMessage[]
+): Promise<void> {
+  try {
+    const firestore = requireFirestore();
+    const ref = doc(firestore, 'users', userId, 'chatSessions', projectId);
+    const bounded = messages.slice(-MAX_STORED_MESSAGES).map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content.slice(0, MAX_STORED_MESSAGE_CHARS),
+      timestamp: message.timestamp,
+    }));
+    await setDoc(
+      ref,
+      {
+        chatId: projectId,
+        projectId,
+        projectTitle: projectTitle.slice(0, 300),
+        userId,
+        messages: bounded,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    throw new Error(mapFirebaseError(err));
+  }
+}
+
+export async function deleteChatHistory(userId: string, projectId: string): Promise<void> {
+  try {
+    const firestore = requireFirestore();
+    const ref = doc(firestore, 'users', userId, 'chatSessions', projectId);
     await deleteDoc(ref);
   } catch (err) {
     throw new Error(mapFirebaseError(err));

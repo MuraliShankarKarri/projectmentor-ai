@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -9,7 +10,11 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, googleProvider, isFirebaseConfigured, mapFirebaseError } from '../lib/firebase';
-import { getStudentProfile, saveStudentProfile } from '../services/firestoreService';
+import {
+  ensureUserDocument,
+  getStudentProfile,
+  saveStudentProfile,
+} from '../services/firestoreService';
 import type { StudentProfile } from '../types/project';
 
 interface AuthContextValue {
@@ -20,6 +25,7 @@ interface AuthContextValue {
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   saveProfile: (profile: StudentProfile) => Promise<StudentProfile>;
   refreshProfile: () => Promise<StudentProfile | null>;
@@ -57,7 +63,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(firebaseUser);
       setAuthLoading(false);
       if (firebaseUser) {
-        void loadProfileForUser(firebaseUser.uid);
+        void (async () => {
+          try {
+            await ensureUserDocument({
+              uid: firebaseUser.uid,
+              email: firebaseUser.email,
+              displayName: firebaseUser.displayName,
+              photoURL: firebaseUser.photoURL,
+            });
+          } catch {
+            // Identity sync is best-effort; the profile read below still runs.
+          }
+          await loadProfileForUser(firebaseUser.uid);
+        })();
       } else {
         setStudentProfile(null);
       }
@@ -127,6 +145,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const sendPasswordReset = useCallback(async (email: string) => {
+    if (!isFirebaseConfigured || !auth) {
+      throw new Error(
+        'Firebase is not configured. Add VITE_FIREBASE_* keys to .env to enable password reset.'
+      );
+    }
+    const address = email.trim();
+    if (!address) {
+      throw new Error('Enter the email address you signed up with, then request the reset link.');
+    }
+    try {
+      await sendPasswordResetEmail(auth, address);
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === 'auth/user-not-found') {
+        throw new Error('No account uses that email address. Check the spelling or sign up.');
+      }
+      if (code === 'auth/invalid-email') {
+        throw new Error('Please enter a valid email address.');
+      }
+      if (code === 'auth/too-many-requests') {
+        throw new Error('Too many reset requests. Please wait a few minutes and try again.');
+      }
+      throw new Error(mapFirebaseError(err));
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     if (!auth) return;
     await signOut(auth);
@@ -160,6 +205,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,
+        sendPasswordReset,
         logout,
         saveProfile,
         refreshProfile,

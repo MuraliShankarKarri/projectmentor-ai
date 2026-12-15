@@ -12,10 +12,10 @@ interface AuthModalProps {
 }
 
 export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps) {
-  const { signInWithGoogle, signInWithEmail, signUpWithEmail } = useAuth();
+  const { signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset } = useAuth();
   const { showToast } = useToast();
 
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,7 +31,7 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       return 'Please enter a valid email address.';
     }
-    if (password.length < 6) {
+    if (mode !== 'reset' && password.length < 6) {
       return 'Password must be at least 6 characters long.';
     }
     return null;
@@ -48,6 +48,17 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
 
     setSubmitting(true);
     try {
+      if (mode === 'reset') {
+        await sendPasswordReset(email);
+        showToast(
+          'success',
+          'Password reset email sent',
+          'Open the link from Firebase to set a new password.'
+        );
+        setMode('signin');
+        setPassword('');
+        return;
+      }
       if (mode === 'signin') {
         await signInWithEmail(email, password);
         showToast('success', 'Welcome back!', 'Signed in to AI Project Mentor.');
@@ -103,10 +114,16 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
             Workspace Authentication
           </span>
           <h2 id="auth-modal-title" className="font-display mt-1 text-lg font-bold text-[#1B1E4A]">
-            {mode === 'signin' ? 'Sign in to AI Project Mentor' : 'Create Student Account'}
+            {mode === 'signin'
+              ? 'Sign in to AI Project Mentor'
+              : mode === 'signup'
+                ? 'Create Student Account'
+                : 'Reset your password'}
           </h2>
           <p className="mt-1 text-xs text-[#686979]">
-            {reason || 'Save capstone blueprints, sync roadmaps, and personalize AI guidance.'}
+            {mode === 'reset'
+              ? 'Enter your account email and we will send a secure Firebase link to set a new password.'
+              : reason || 'Save capstone blueprints, sync roadmaps, and personalize AI guidance.'}
           </p>
         </div>
 
@@ -125,6 +142,8 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
           </div>
         )}
 
+        {mode !== 'reset' && (
+          <>
         <button
           type="button"
           onClick={handleGoogle}
@@ -157,6 +176,8 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
           <span className="font-mono text-[11px] uppercase tracking-wider text-[#AFAEA2]">or</span>
           <div className="h-px flex-1 bg-[#E5E3DA]" />
         </div>
+          </>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
           {mode === 'signup' && (
@@ -195,22 +216,39 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
             </div>
           </div>
 
-          <div>
-            <label htmlFor="auth-password" className="mb-1.5 block text-xs font-medium text-[#1B1E4A]">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#686979]" />
-              <input
-                id="auth-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
-                className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] py-2.5 pr-3 pl-9 text-sm text-[#1B1E4A] placeholder-[#AFAEA2] focus:border-[#1B1E4A] focus:bg-white"
-              />
+          {mode !== 'reset' && (
+            <div>
+              <label htmlFor="auth-password" className="mb-1.5 block text-xs font-medium text-[#1B1E4A]">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#686979]" />
+                <input
+                  id="auth-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] py-2.5 pr-3 pl-9 text-sm text-[#1B1E4A] placeholder-[#AFAEA2] focus:border-[#1B1E4A] focus:bg-white"
+                />
+              </div>
+              {mode === 'signin' && (
+                <div className="mt-1.5 text-right">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('reset');
+                      setError(null);
+                      setPassword('');
+                    }}
+                    className="text-[11px] font-semibold text-[#D21319] hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
           <button
             type="submit"
@@ -218,12 +256,16 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
             className="pm-btn-primary flex w-full items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold disabled:opacity-60"
           >
             {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === 'signin' ? 'Sign In' : 'Create Account'}
+            {mode === 'signin' ? 'Sign In' : mode === 'signup' ? 'Create Account' : 'Send reset link'}
           </button>
         </form>
 
         <p className="mt-4 text-center text-xs text-[#686979]">
-          {mode === 'signin' ? "Don't have an account?" : 'Already have an account?'}{' '}
+          {mode === 'reset'
+            ? 'Remembered your password?'
+            : mode === 'signin'
+              ? "Don't have an account?"
+              : 'Already have an account?'}{' '}
           <button
             type="button"
             onClick={() => {
@@ -232,7 +274,7 @@ export function AuthModal({ isOpen, onClose, onSuccess, reason }: AuthModalProps
             }}
             className="font-semibold text-[#D21319] hover:underline"
           >
-            {mode === 'signin' ? 'Sign Up' : 'Sign In'}
+            {mode === 'reset' ? 'Back to sign in' : mode === 'signin' ? 'Sign Up' : 'Sign In'}
           </button>
         </p>
       </div>
