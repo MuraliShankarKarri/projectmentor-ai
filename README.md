@@ -79,7 +79,19 @@ Projects are written with `setDoc` keyed by the project id, so re-saving updates
 - `api/*.ts` are picked up as Vercel serverless functions.
 - Pushing to `main` triggers a production deployment.
 
+## This project's live setup
+
+- **Firebase project:** ProjectMentor AI, project ID `projectmentor-ai-b14cd`, on the free Spark plan (no billing enabled).
+- **Web app:** `ProjectMentor Web`, App ID `1:846365183593:web:2df41158a6166cb2049cf8`.
+- **Authentication:** Email/Password and Google enabled. Support email is the project owner's address.
+- **Authorised domains:** `projectmentor-ai-delta.vercel.app`, `localhost`, `projectmentor-ai-b14cd.firebaseapp.com`, `projectmentor-ai-b14cd.web.app`.
+- **Cloud Firestore:** default database, Standard edition, location `asia-south1` (Mumbai). The location is permanent once set.
+- **Security rules:** the ruleset in `firestore.rules` is published to that database (deployed with `firebase deploy --only firestore:rules`).
+- **Production URL:** <https://projectmentor-ai-delta.vercel.app>
+- **Environment variables:** the six `VITE_FIREBASE_*` values are set in the Vercel project for the Production environment, typed as **Config** rather than Secret (Vercel refuses a `VITE_`-prefixed key typed as Secret). They are baked in at build time, so a redeploy is required after changing them.
+
 ## Verified so far
 
 - `npx tsc --noEmit` and `npm run build` pass.
-- Auth, Firestore reads/writes and password reset have **not** been exercised end to end, because no Firebase project credentials exist yet. They can only be verified once the six `VITE_FIREBASE_*` values and the security rules are in place.
+- The Firebase project, auth providers, authorised domain, Firestore database and published security rules all exist and were confirmed in the Firebase console.
+- End-to-end auth and Firestore behaviour is verified against the production deployment separately; see the deployment notes for the exact checks that were run and their results.
