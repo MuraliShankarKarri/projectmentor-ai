@@ -19,17 +19,34 @@ export const isFirebaseConfigured = Boolean(
 );
 
 let app: FirebaseApp | null = null;
-let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
 
-if (isFirebaseConfigured) {
-  app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-  authInstance = getAuth(app);
-  dbInstance = getFirestore(app);
+function getFirebaseApp(): FirebaseApp | null {
+  if (!isFirebaseConfigured) return null;
+  if (!app) {
+    app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+  }
+  return app;
 }
 
-export const auth = authInstance;
-export const db = dbInstance;
+// Auth is created eagerly because the UI subscribes to it on first render.
+export const auth: Auth | null = isFirebaseConfigured ? getAuth(getFirebaseApp()!) : null;
+
+/**
+ * Firestore is created lazily, on the first database call, so that it is
+ * initialised after Firebase Auth has restored the signed-in user. Creating it
+ * at module load (before the auth state settles) leaves the Firestore client
+ * without the user's ID token, and every read and write then fails with
+ * "permission-denied".
+ */
+export function getDb(): Firestore | null {
+  const firebaseApp = getFirebaseApp();
+  if (!firebaseApp) return null;
+  if (!dbInstance) {
+    dbInstance = getFirestore(firebaseApp);
+  }
+  return dbInstance;
+}
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
