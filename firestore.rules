@@ -171,6 +171,20 @@ service cloud.firestore {
              isValidBoundedMap(val, maxKeys);
     }
 
+    // Same contract as isValidFlexibleField, as one flat expression.
+    //
+    // The rules engine charges every function call, membership test and
+    // comparison against a budget of 1,000 expressions per write. Validating a
+    // full 30-field project document through the nested helpers above exhausted
+    // that budget, so Firestore denied the write with "Missing or insufficient
+    // permissions" even though every field was valid. Keeping the blueprint
+    // checks flat leaves the whole document well inside the budget.
+    function isBounded(val, maxStrLen, maxItems, maxKeys) {
+      return (val is string && val.size() <= maxStrLen) ||
+             (val is list && val.size() <= maxItems) ||
+             (val is map && val.keys().size() <= maxKeys);
+    }
+
     // ------------------------------------------------------------------------
     // Domain Validators (Used in BOTH create and update)
     // ------------------------------------------------------------------------
@@ -212,7 +226,7 @@ service cloud.firestore {
     }
 
     function isValidProjectCore(data, userId) {
-      return hasRequiredFields(['title', 'status']) &&
+      return data.keys().hasAll(['title', 'status']) &&
              (!('id' in data) || isValidNonEmptyString(data.id, 128)) &&
              isValidNonEmptyString(data.title, 300) &&
              (!('description' in data) || isValidString(data.description, 15000)) &&
@@ -225,32 +239,32 @@ service cloud.firestore {
     }
 
     function isValidProjectBlueprint(data) {
-      return (!('objectives' in data) || isValidFlexibleField(data.objectives, 10000, 50, 30)) &&
-             (!('targetUsers' in data) || isValidFlexibleField(data.targetUsers, 10000, 50, 30)) &&
-             (!('features' in data) || isValidFlexibleField(data.features, 15000, 100, 30)) &&
-             (!('advancedFeatures' in data) || isValidFlexibleField(data.advancedFeatures, 15000, 100, 30)) &&
-             (!('technologyStack' in data) || isValidFlexibleField(data.technologyStack, 10000, 100, 30)) &&
-             (!('aiTechniques' in data) || isValidFlexibleField(data.aiTechniques, 10000, 50, 30)) &&
-             (!('datasetSuggestions' in data) || isValidFlexibleField(data.datasetSuggestions, 15000, 50, 30)) &&
-             (!('architecture' in data) || isValidFlexibleField(data.architecture, 25000, 50, 40)) &&
-             (!('developmentRoadmap' in data) || isValidFlexibleField(data.developmentRoadmap, 25000, 50, 40)) &&
-             (!('testingStrategy' in data) || isValidFlexibleField(data.testingStrategy, 15000, 50, 30)) &&
-             (!('deploymentStrategy' in data) || isValidFlexibleField(data.deploymentStrategy, 15000, 50, 30)) &&
-             (!('futureImprovements' in data) || isValidFlexibleField(data.futureImprovements, 15000, 50, 30)) &&
-             (!('risks' in data) || isValidFlexibleField(data.risks, 15000, 50, 30)) &&
-             (!('nonFunctionalRequirements' in data) || isValidFlexibleField(data.nonFunctionalRequirements, 15000, 50, 30)) &&
-             (!('modules' in data) || isValidFlexibleField(data.modules, 20000, 50, 40)) &&
-             (!('databaseDesign' in data) || isValidFlexibleField(data.databaseDesign, 20000, 50, 40)) &&
-             (!('aiMlPipeline' in data) || isValidFlexibleField(data.aiMlPipeline, 20000, 50, 40)) &&
-             (!('feasibility' in data) || isValidFlexibleField(data.feasibility, 15000, 50, 30));
+      return (!('objectives' in data) || isBounded(data.objectives, 10000, 50, 30)) &&
+             (!('targetUsers' in data) || isBounded(data.targetUsers, 10000, 50, 30)) &&
+             (!('features' in data) || isBounded(data.features, 15000, 100, 30)) &&
+             (!('advancedFeatures' in data) || isBounded(data.advancedFeatures, 15000, 100, 30)) &&
+             (!('technologyStack' in data) || isBounded(data.technologyStack, 10000, 100, 30)) &&
+             (!('aiTechniques' in data) || isBounded(data.aiTechniques, 10000, 50, 30)) &&
+             (!('datasetSuggestions' in data) || isBounded(data.datasetSuggestions, 15000, 50, 30)) &&
+             (!('architecture' in data) || isBounded(data.architecture, 25000, 50, 40)) &&
+             (!('developmentRoadmap' in data) || isBounded(data.developmentRoadmap, 25000, 50, 40)) &&
+             (!('testingStrategy' in data) || isBounded(data.testingStrategy, 15000, 50, 30)) &&
+             (!('deploymentStrategy' in data) || isBounded(data.deploymentStrategy, 15000, 50, 30)) &&
+             (!('futureImprovements' in data) || isBounded(data.futureImprovements, 15000, 50, 30)) &&
+             (!('risks' in data) || isBounded(data.risks, 15000, 50, 30)) &&
+             (!('nonFunctionalRequirements' in data) || isBounded(data.nonFunctionalRequirements, 15000, 50, 30)) &&
+             (!('modules' in data) || isBounded(data.modules, 20000, 50, 40)) &&
+             (!('databaseDesign' in data) || isBounded(data.databaseDesign, 20000, 50, 40)) &&
+             (!('aiMlPipeline' in data) || isBounded(data.aiMlPipeline, 20000, 50, 40)) &&
+             (!('feasibility' in data) || isBounded(data.feasibility, 15000, 50, 30));
     }
 
     function isValidProjectTracking(data) {
       return data.status is string &&
              data.status in ['Idea', 'Planning', 'Development', 'Testing', 'Completed'] &&
              (!('completedTasks' in data) ||
-               isValidBoundedList(data.completedTasks, 300) ||
-               isValidBoundedMap(data.completedTasks, 300)) &&
+               ((data.completedTasks is list || data.completedTasks is map) &&
+                data.completedTasks.size() <= 300)) &&
              (!('progressPercent' in data) ||
                (data.progressPercent is number &&
                 data.progressPercent >= 0 &&
