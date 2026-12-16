@@ -193,7 +193,7 @@ export function LandingView({
                 key={item.code}
                 className="grid grid-cols-1 gap-2 py-5 sm:grid-cols-12 sm:gap-6"
               >
-                <div className="font-mono text-xs font-semibold text-[#AFAEA2] sm:col-span-2">
+                <div className="font-mono text-xs font-semibold text-[#686979] sm:col-span-2">
                   {item.code}
                 </div>
                 <div className="sm:col-span-4">
@@ -305,7 +305,7 @@ export function LandingView({
             })}
           </div>
 
-          <div className="mt-6">
+          <div className="mt-6" role="tabpanel" aria-label={`${showcaseTab} showcase panel`}>
             {showcaseTab === 'Overview' && (
               <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
                 <div className="space-y-6 lg:col-span-7">

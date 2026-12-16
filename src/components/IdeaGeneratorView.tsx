@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import confetti from 'canvas-confetti';
 import {
   AlertCircle,
   ArrowLeft,
@@ -228,6 +227,7 @@ export function IdeaGeneratorView({
         'Inspect any blueprint or save your favorites to My Projects.'
       );
 
+      const { default: confetti } = await import('canvas-confetti');
       void confetti({
         particleCount: 60,
         spread: 60,
@@ -344,7 +344,7 @@ export function IdeaGeneratorView({
               value={interests}
               onChange={(e) => setInterests(e.target.value)}
               placeholder="e.g., Building an explainable clinical triage assistant for rural clinics or real-time leaf disease detection on mobile devices..."
-              className="mt-5 w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] p-4 text-sm text-[#1B1E4A] placeholder-[#AFAEA2] focus:border-[#1B1E4A] focus:bg-white"
+              className="mt-5 w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] p-4 text-sm text-[#1B1E4A] placeholder-[#686979] focus:border-[#1B1E4A] focus:bg-white"
             />
 
             <div className="mt-4">
@@ -384,7 +384,7 @@ export function IdeaGeneratorView({
               value={skills}
               onChange={(e) => setSkills(e.target.value)}
               placeholder="e.g., Python, TypeScript, React, SQL, basic PyTorch, REST APIs, Git..."
-              className="mt-5 w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] p-4 text-sm text-[#1B1E4A] placeholder-[#AFAEA2] focus:border-[#1B1E4A] focus:bg-white"
+              className="mt-5 w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] p-4 text-sm text-[#1B1E4A] placeholder-[#686979] focus:border-[#1B1E4A] focus:bg-white"
             />
 
             <div className="mt-4">
@@ -452,7 +452,7 @@ export function IdeaGeneratorView({
                   }
                 }}
                 placeholder="Add custom framework or library (e.g., ROS2, Kafka, Supabase)"
-                className="flex-1 rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3.5 py-2.5 text-sm text-[#1B1E4A] placeholder-[#AFAEA2] focus:border-[#1B1E4A] focus:bg-white"
+                className="flex-1 rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3.5 py-2.5 text-sm text-[#1B1E4A] placeholder-[#686979] focus:border-[#1B1E4A] focus:bg-white"
               />
               <button
                 type="button"

@@ -1,15 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AuthModal } from './components/AuthModal';
-import { BlueprintView } from './components/BlueprintView';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Footer } from './components/Footer';
-import { IdeaGeneratorView } from './components/IdeaGeneratorView';
 import { LandingView } from './components/LandingView';
-import { MentorChatModal } from './components/MentorChatModal';
-import { MyProjectsView } from './components/MyProjectsView';
 import { Navbar } from './components/Navbar';
-import { StudentProfileModal } from './components/StudentProfileModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider, useToast } from './context/ToastContext';
+import { SAMPLE_VISION_PULSE_BLUEPRINT } from './data/sampleBlueprint';
 import {
   deleteProjectFromFirestore,
   getUserProjects,
@@ -19,40 +14,192 @@ import {
 } from './services/firestoreService';
 import type { AppView, ProjectIdea, ProjectStatus } from './types/project';
 
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const BlueprintView = lazy(() =>
+  import('./components/BlueprintView').then((m) => ({ default: m.BlueprintView }))
+);
+const IdeaGeneratorView = lazy(() =>
+  import('./components/IdeaGeneratorView').then((m) => ({ default: m.IdeaGeneratorView }))
+);
+const MentorChatModal = lazy(() =>
+  import('./components/MentorChatModal').then((m) => ({ default: m.MentorChatModal }))
+);
+const MyProjectsView = lazy(() =>
+  import('./components/MyProjectsView').then((m) => ({ default: m.MyProjectsView }))
+);
+const StudentProfileModal = lazy(() =>
+  import('./components/StudentProfileModal').then((m) => ({ default: m.StudentProfileModal }))
+);
+
+const SESSION_ACTIVE_PROJECT_KEY = 'pm_active_project';
+const SESSION_GENERATED_IDEAS_KEY = 'pm_generated_ideas';
+
+function pathToView(pathname: string): AppView {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/generator') return 'generator';
+  if (clean === '/dashboard') return 'dashboard';
+  if (clean === '/blueprint') return 'blueprint';
+  return 'home';
+}
+
+function viewToPath(view: AppView): string {
+  switch (view) {
+    case 'generator':
+      return '/generator';
+    case 'dashboard':
+      return '/dashboard';
+    case 'blueprint':
+      return '/blueprint';
+    default:
+      return '/';
+  }
+}
+
+function readSessionJson<T>(key: string): T | null {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function ViewFallback() {
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8" aria-busy="true">
+      <div className="animate-pulse space-y-4 rounded-[10px] border border-[#E5E3DA] bg-[#FFFFFF] p-8">
+        <div className="h-5 w-40 rounded bg-[#EFEEE8]" />
+        <div className="h-8 w-2/3 rounded bg-[#EFEEE8]" />
+        <div className="h-4 w-full rounded bg-[#EFEEE8]" />
+      </div>
+    </div>
+  );
+}
+
 function ProjectMentorShell() {
-  const { user, authLoading } = useAuth();
+  const { user, authLoading, studentProfile } = useAuth();
   const { showToast } = useToast();
 
-  const [currentView, setCurrentView] = useState<AppView>('home');
+  const initialView = useMemo(() => {
+    const fromUrl = pathToView(window.location.pathname);
+    return fromUrl;
+  }, []);
+
+  const [currentView, setCurrentView] = useState<AppView>(initialView);
   const [previousView, setPreviousView] = useState<AppView>('home');
-  const [generatedIdeas, setGeneratedIdeas] = useState<ProjectIdea[]>([]);
+  const [generatedIdeas, setGeneratedIdeas] = useState<ProjectIdea[]>(
+    () => readSessionJson<ProjectIdea[]>(SESSION_GENERATED_IDEAS_KEY) || []
+  );
   const [savedProjects, setSavedProjects] = useState<ProjectIdea[]>([]);
   const [projectsLoading, setProjectsLoading] = useState<boolean>(false);
   const [savingProjectId, setSavingProjectId] = useState<string | null>(null);
 
-  const [activeProject, setActiveProject] = useState<ProjectIdea | null>(null);
+  const [activeProject, setActiveProject] = useState<ProjectIdea | null>(() => {
+    const stored = readSessionJson<ProjectIdea>(SESSION_ACTIVE_PROJECT_KEY);
+    if (stored) return stored;
+    return initialView === 'blueprint' ? SAMPLE_VISION_PULSE_BLUEPRINT : null;
+  });
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authReason, setAuthReason] = useState<string | undefined>(undefined);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [mentorModalOpen, setMentorModalOpen] = useState<boolean>(false);
 
   const pendingActionRef = useRef<(() => void) | null>(null);
+  const lastUserUidRef = useRef<string | null>(null);
 
   const savedProjectIds = useMemo(
     () => new Set(savedProjects.map((p) => p.id)),
     [savedProjects]
   );
 
+  // Persist transient workspace views across page refreshes
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(SESSION_GENERATED_IDEAS_KEY, JSON.stringify(generatedIdeas));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [generatedIdeas]);
+
+  useEffect(() => {
+    try {
+      if (activeProject) {
+        window.sessionStorage.setItem(SESSION_ACTIVE_PROJECT_KEY, JSON.stringify(activeProject));
+      } else {
+        window.sessionStorage.removeItem(SESSION_ACTIVE_PROJECT_KEY);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [activeProject]);
+
+  // Browser back/forward button synchronization
+  useEffect(() => {
+    const handlePopState = () => {
+      const target = pathToView(window.location.pathname);
+      if (target === 'dashboard' && !user) {
+        setCurrentView('home');
+        return;
+      }
+      if (target === 'blueprint' && !activeProject) {
+        setActiveProject(SAMPLE_VISION_PULSE_BLUEPRINT);
+      }
+      setCurrentView(target);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [user, activeProject]);
+
+  const syncHistory = useCallback((view: AppView) => {
+    const targetPath = viewToPath(view);
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({ view }, '', targetPath);
+    }
+  }, []);
+
+  // Session isolation on account switch or sign-out (clears transient state cleanly)
+  useEffect(() => {
+    const currentUid = user?.uid ?? null;
+    if (lastUserUidRef.current !== null && lastUserUidRef.current !== currentUid) {
+      try {
+        window.sessionStorage.removeItem(SESSION_GENERATED_IDEAS_KEY);
+        window.sessionStorage.removeItem(SESSION_ACTIVE_PROJECT_KEY);
+      } catch {
+        // Ignore
+      }
+      if (currentUid) {
+        queueMicrotask(() => {
+          setProjectsLoading(true);
+          setGeneratedIdeas([]);
+          setActiveProject(null);
+        });
+      } else {
+        queueMicrotask(() => {
+          setSavedProjects([]);
+          setProjectsLoading(false);
+          setGeneratedIdeas([]);
+          setActiveProject(null);
+          setMentorModalOpen(false);
+          setProfileModalOpen(false);
+        });
+      }
+    } else if (lastUserUidRef.current === null && currentUid) {
+      queueMicrotask(() => {
+        setProjectsLoading(true);
+      });
+    }
+    lastUserUidRef.current = currentUid;
+  }, [user]);
+
   // Fetch user's saved projects when signed in
   useEffect(() => {
     if (!user) {
-      setSavedProjects([]);
-      setProjectsLoading(false);
       return;
     }
 
     let cancelled = false;
-    setProjectsLoading(true);
     getUserProjects(user.uid)
       .then((list) => {
         if (!cancelled) setSavedProjects(list);
@@ -72,24 +219,22 @@ function ProjectMentorShell() {
     };
   }, [user, showToast]);
 
-  // Redirect away from protected dashboard if user signs out
-  useEffect(() => {
-    if (!authLoading && !user && currentView === 'dashboard') {
-      setCurrentView('home');
-    }
-  }, [authLoading, user, currentView]);
-
   const openAuthPrompt = useCallback((reason?: string, onSuccess?: () => void) => {
     setAuthReason(reason);
     pendingActionRef.current = onSuccess || null;
     setAuthModalOpen(true);
   }, []);
 
+  const effectiveView: AppView =
+    !authLoading && !user && currentView === 'dashboard' ? 'home' : currentView;
+  const effectiveSavedProjects = useMemo(() => (user ? savedProjects : []), [user, savedProjects]);
+
   const navigateTo = useCallback(
     (target: AppView) => {
       if (target === 'dashboard' && !user) {
         openAuthPrompt('Sign in to access your My Projects dashboard.', () => {
           setCurrentView('dashboard');
+          syncHistory('dashboard');
         });
         return;
       }
@@ -97,15 +242,17 @@ function ProjectMentorShell() {
         setPreviousView(target);
       }
       setCurrentView(target);
+      syncHistory(target);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [user, openAuthPrompt]
+    [user, openAuthPrompt, syncHistory]
   );
 
   const navigateToLandingSection = useCallback(
     (sectionId: string) => {
       if (currentView !== 'home') {
         setCurrentView('home');
+        syncHistory('home');
         window.setTimeout(() => {
           document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
         }, 80);
@@ -113,7 +260,7 @@ function ProjectMentorShell() {
         document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
       }
     },
-    [currentView]
+    [currentView, syncHistory]
   );
 
   const inspectProject = useCallback(
@@ -122,9 +269,10 @@ function ProjectMentorShell() {
       setPreviousView(currentView === 'blueprint' ? previousView : currentView);
       setActiveProject(savedMatch || project);
       setCurrentView('blueprint');
+      syncHistory('blueprint');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [savedProjects, currentView, previousView]
+    [savedProjects, currentView, previousView, syncHistory]
   );
 
   const persistSaveToggle = useCallback(
@@ -238,7 +386,7 @@ function ProjectMentorShell() {
   return (
     <div className="flex min-h-screen flex-col bg-[#F7F6F1] text-[#1B1E4A]">
       <Navbar
-        currentView={currentView}
+        currentView={effectiveView}
         onNavigate={navigateTo}
         onNavigateSection={navigateToLandingSection}
         onOpenAuth={(reason) => openAuthPrompt(reason)}
@@ -249,85 +397,95 @@ function ProjectMentorShell() {
             setProfileModalOpen(true);
           }
         }}
-        savedCount={savedProjects.length}
+        savedCount={effectiveSavedProjects.length}
       />
 
       <main className="flex-1">
-        {currentView === 'home' && (
-          <LandingView
-            onStartGenerator={() => navigateTo('generator')}
-            onInspectSampleBlueprint={inspectProject}
-            onOpenDashboard={() => navigateTo('dashboard')}
-          />
-        )}
+        <Suspense fallback={<ViewFallback />}>
+          {effectiveView === 'home' && (
+            <LandingView
+              onStartGenerator={() => navigateTo('generator')}
+              onInspectSampleBlueprint={inspectProject}
+              onOpenDashboard={() => navigateTo('dashboard')}
+            />
+          )}
 
-        {currentView === 'generator' && (
-          <IdeaGeneratorView
-            generatedIdeas={generatedIdeas}
-            setGeneratedIdeas={setGeneratedIdeas}
-            savedProjectIds={savedProjectIds}
-            savingProjectId={savingProjectId}
-            onToggleSave={handleToggleSave}
-            onInspectProject={inspectProject}
-            onOpenAuth={(reason) => openAuthPrompt(reason)}
-            onOpenProfile={() => setProfileModalOpen(true)}
-          />
-        )}
+          {effectiveView === 'generator' && (
+            <IdeaGeneratorView
+              generatedIdeas={generatedIdeas}
+              setGeneratedIdeas={setGeneratedIdeas}
+              savedProjectIds={savedProjectIds}
+              savingProjectId={savingProjectId}
+              onToggleSave={handleToggleSave}
+              onInspectProject={inspectProject}
+              onOpenAuth={(reason) => openAuthPrompt(reason)}
+              onOpenProfile={() => setProfileModalOpen(true)}
+            />
+          )}
 
-        {currentView === 'blueprint' && activeProject && (
-          <BlueprintView
-            project={activeProject}
-            isSaved={savedProjectIds.has(activeProject.id)}
-            isSaving={savingProjectId === activeProject.id}
-            onBack={() => setCurrentView(previousView)}
-            onToggleSave={handleToggleSave}
-            onStatusChange={handleStatusChange}
-            onProgressChange={handleProgressChange}
-            onOpenMentor={() => setMentorModalOpen(true)}
-          />
-        )}
+          {effectiveView === 'blueprint' && activeProject && (
+            <BlueprintView
+              project={activeProject}
+              isSaved={savedProjectIds.has(activeProject.id)}
+              isSaving={savingProjectId === activeProject.id}
+              onBack={() => navigateTo(previousView)}
+              onToggleSave={handleToggleSave}
+              onStatusChange={handleStatusChange}
+              onProgressChange={handleProgressChange}
+              onOpenMentor={() => setMentorModalOpen(true)}
+            />
+          )}
 
-        {currentView === 'dashboard' && user && (
-          <MyProjectsView
-            projects={savedProjects}
-            loading={projectsLoading}
-            onOpenProject={inspectProject}
-            onStatusChange={handleStatusChange}
-            onDeleteProject={(id) => void handleDeleteProject(id)}
-            onStartGenerator={() => navigateTo('generator')}
-            onOpenProfile={() => setProfileModalOpen(true)}
-          />
-        )}
+          {effectiveView === 'dashboard' && user && (
+            <MyProjectsView
+              projects={effectiveSavedProjects}
+              loading={projectsLoading}
+              onOpenProject={inspectProject}
+              onStatusChange={handleStatusChange}
+              onDeleteProject={(id) => void handleDeleteProject(id)}
+              onStartGenerator={() => navigateTo('generator')}
+              onOpenProfile={() => setProfileModalOpen(true)}
+            />
+          )}
+        </Suspense>
       </main>
 
       <Footer />
 
-      <AuthModal
-        isOpen={authModalOpen}
-        reason={authReason}
-        onClose={() => {
-          setAuthModalOpen(false);
-          pendingActionRef.current = null;
-        }}
-        onSuccess={() => {
-          const action = pendingActionRef.current;
-          pendingActionRef.current = null;
-          action?.();
-        }}
-      />
+      <Suspense fallback={null}>
+        {authModalOpen && (
+          <AuthModal
+            isOpen={authModalOpen}
+            reason={authReason}
+            onClose={() => {
+              setAuthModalOpen(false);
+              pendingActionRef.current = null;
+            }}
+            onSuccess={() => {
+              const action = pendingActionRef.current;
+              pendingActionRef.current = null;
+              action?.();
+            }}
+          />
+        )}
 
-      <StudentProfileModal
-        isOpen={profileModalOpen}
-        onClose={() => setProfileModalOpen(false)}
-      />
+        {profileModalOpen && (
+          <StudentProfileModal
+            key={studentProfile?.updatedAt || 'profile-new'}
+            isOpen={profileModalOpen}
+            onClose={() => setProfileModalOpen(false)}
+          />
+        )}
 
-      {activeProject && (
-        <MentorChatModal
-          isOpen={mentorModalOpen}
-          onClose={() => setMentorModalOpen(false)}
-          project={activeProject}
-        />
-      )}
+        {activeProject && mentorModalOpen && (
+          <MentorChatModal
+            key={activeProject.id}
+            isOpen={mentorModalOpen}
+            onClose={() => setMentorModalOpen(false)}
+            project={activeProject}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

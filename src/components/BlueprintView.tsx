@@ -193,7 +193,14 @@ export function BlueprintView({
                   {completedCount} / {totalTasks} tasks ({computedPercent}%)
                 </span>
               </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#E5E3DA]">
+              <div
+                role="progressbar"
+                aria-label="Implementation Progress"
+                aria-valuenow={computedPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="mt-2 h-2 overflow-hidden rounded-full bg-[#E5E3DA]"
+              >
                 <div
                   className="h-full bg-[#D21319] transition-all duration-300"
                   style={{ width: `${computedPercent}%` }}

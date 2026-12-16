@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LogOut, Menu, User as UserIcon, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import type { AppView } from '../types/project';
@@ -29,6 +29,15 @@ export function Navbar({
 }: NavbarProps) {
   const { user, studentProfile, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
 
   const displayName =
     studentProfile?.name || user?.displayName || user?.email?.split('@')[0] || 'Student';

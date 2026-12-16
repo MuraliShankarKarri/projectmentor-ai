@@ -19,8 +19,8 @@ rules_version = '2';
 //      - experienceLevel: string (max 80 chars) - Self-reported experience level
 //      - availableDuration: string (max 80 chars) - Available project duration
 //      - preferredDifficulty: string (max 80 chars) - Preferred project difficulty
-//      - updatedAt: timestamp | ISO-8601 date string - Last profile update time
-//      - createdAt: timestamp | ISO-8601 date string (immutable once set)
+//      - updatedAt: timestamp | positive int | date string (10..40 chars)
+//      - createdAt: timestamp | positive int | date string (10..40 chars, immutable once set)
 //      - uid: string (optional, must equal userId, immutable once set)
 //      - email: string (optional, valid email format, max 254 chars)
 //      - displayName: string (optional, max 120 chars)
@@ -28,39 +28,40 @@ rules_version = '2';
 //
 // 2. Subcollection: users/{userId}/projects
 //    Document ID: {projectId} (scoped strictly under owning userId)
-//    Fields (supports full saves and partial merge/update operations):
-//      - id: string (1..128 chars, immutable once set)
+//    Fields (strictly allowlisted via hasOnly; supports full saves & partial updates):
+//      - id: string (optional, 1..128 chars, immutable once set)
 //      - title: string (required, 1..300 chars)
 //      - status: string (required, enum: 'Idea' | 'Planning' | 'Development' | 'Testing' | 'Completed')
 //      - description: string (optional, max 15000 chars)
 //      - problemStatement: string (optional, max 15000 chars)
-//      - objectives: string | list | map (optional, bounded)
-//      - targetUsers: string | list | map (optional, bounded)
-//      - features: string | list | map (optional, bounded)
-//      - advancedFeatures: string | list | map (optional, bounded)
-//      - technologyStack: string | list | map (optional, bounded)
-//      - aiTechniques: string | list | map (optional, bounded)
-//      - datasetSuggestions: string | list | map (optional, bounded)
-//      - architecture: string | list | map (optional, bounded)
-//      - developmentRoadmap: string | list | map (optional, bounded)
-//      - testingStrategy: string | list | map (optional, bounded)
-//      - deploymentStrategy: string | list | map (optional, bounded)
+//      - domain: string (optional, max 150 chars)
 //      - difficulty: string (optional, max 80 chars)
 //      - timeline: string (optional, max 120 chars)
-//      - futureImprovements: string | list | map (optional, bounded)
-//      - risks: string | list | map (optional, bounded)
-//      - nonFunctionalRequirements: string | list | map (optional, bounded)
-//      - modules: string | list | map (optional, bounded)
-//      - databaseDesign: string | list | map (optional, bounded)
-//      - aiMlPipeline: string | list | map (optional, bounded)
-//      - feasibility: string | list | map (optional, bounded)
-//      - completedTasks: list | map (optional, max 300 entries)
 //      - progressPercent: number (optional, 0 <= progressPercent <= 100)
-//      - domain: string (optional, max 150 chars)
-//      - savedAt: timestamp | ISO-8601 date string (optional)
-//      - createdAt: timestamp | ISO-8601 date string (optional, immutable once set)
-//      - updatedAt: timestamp | ISO-8601 date string (optional)
-//      - uid / userId: string (optional, must equal userId, immutable once set)
+//      - completedTasks: list | map (optional, max 300 entries)
+//      - savedAt: timestamp | positive int | date string (10..40 chars, optional)
+//      - createdAt: timestamp | positive int | date string (10..40 chars, optional, immutable once set)
+//      - updatedAt: timestamp | positive int | date string (10..40 chars, optional)
+//      - uid: string (optional, must equal userId, immutable once set)
+//      - userId: string (optional, must equal userId, immutable once set)
+//      - architecture: string (optional, max 25000 chars)
+//      - deploymentStrategy: string (optional, max 15000 chars)
+//      - feasibility: map (optional, max 30 keys)
+//      - objectives: list (optional, max 50 items)
+//      - targetUsers: list (optional, max 50 items)
+//      - features: list (optional, max 100 items)
+//      - advancedFeatures: list (optional, max 100 items)
+//      - technologyStack: list (optional, max 100 items)
+//      - aiTechniques: list (optional, max 50 items)
+//      - datasetSuggestions: list (optional, max 50 items)
+//      - developmentRoadmap: list (optional, max 50 items)
+//      - testingStrategy: list (optional, max 50 items)
+//      - futureImprovements: list (optional, max 50 items)
+//      - risks: list (optional, max 50 items)
+//      - nonFunctionalRequirements: list (optional, max 50 items)
+//      - modules: list (optional, max 50 items)
+//      - databaseDesign: list (optional, max 50 items)
+//      - aiMlPipeline: list (optional, max 50 items)
 //
 // 3. Subcollection: users/{userId}/chatSessions/{chatId}
 //    Document ID: {chatId} (the saved project id the conversation belongs to)
@@ -89,17 +90,7 @@ service cloud.firestore {
 
     // Check if the authenticated user owns the path's userId
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    // Check that required fields are present in the incoming document state
-    function hasRequiredFields(fields) {
-      return request.resource.data.keys().hasAll(fields);
-    }
-
-    // Check that the incoming document only contains allowed keys
-    function hasOnlyAllowedFields(fields) {
-      return request.resource.data.keys().hasOnly(fields);
+      return request.auth != null && request.auth.uid == userId;
     }
 
     // Verify UID field (if present) matches path owner on create
@@ -120,16 +111,6 @@ service cloud.firestore {
              (field in request.resource.data && request.resource.data[field] == resource.data[field]);
     }
 
-    // Validate bounded string (allows empty string)
-    function isValidString(val, maxLen) {
-      return val is string && val.size() <= maxLen;
-    }
-
-    // Validate bounded non-empty string
-    function isValidNonEmptyString(val, maxLen) {
-      return val is string && val.size() > 0 && val.size() <= maxLen;
-    }
-
     // Validate email format
     function isValidEmail(email) {
       return email is string &&
@@ -148,41 +129,17 @@ service cloud.firestore {
     function isValidTimestampValue(val) {
       return val is timestamp ||
              (val is int && val > 0) ||
-             (val is string &&
-              val.size() >= 10 &&
-              val.size() <= 40 &&
-              val.matches("^\\d{4}-\\d{2}-\\d{2}.*"));
+             (val is string && val.size() >= 10 && val.size() <= 40);
     }
 
-    // Validate list with upper size bound
-    function isValidBoundedList(val, maxItems) {
-      return val is list && val.size() <= maxItems;
+    // Validate bounded string (allows empty string)
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
     }
 
-    // Validate map with upper key-count bound
-    function isValidBoundedMap(val, maxKeys) {
-      return val is map && val.keys().size() <= maxKeys;
-    }
-
-    // Validate structured blueprint field (string, list, or map with DoS bounds)
-    function isValidFlexibleField(val, maxStrLen, maxItems, maxKeys) {
-      return isValidString(val, maxStrLen) ||
-             isValidBoundedList(val, maxItems) ||
-             isValidBoundedMap(val, maxKeys);
-    }
-
-    // Same contract as isValidFlexibleField, as one flat expression.
-    //
-    // The rules engine charges every function call, membership test and
-    // comparison against a budget of 1,000 expressions per write. Validating a
-    // full 30-field project document through the nested helpers above exhausted
-    // that budget, so Firestore denied the write with "Missing or insufficient
-    // permissions" even though every field was valid. Keeping the blueprint
-    // checks flat leaves the whole document well inside the budget.
-    function isBounded(val, maxStrLen, maxItems, maxKeys) {
-      return (val is string && val.size() <= maxStrLen) ||
-             (val is list && val.size() <= maxItems) ||
-             (val is map && val.keys().size() <= maxKeys);
+    // Validate bounded non-empty string
+    function isValidNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
     }
 
     // ------------------------------------------------------------------------
@@ -191,7 +148,8 @@ service cloud.firestore {
 
     function isValidUserProfile(data, userId) {
       return data.keys().size() > 0 &&
-             hasOnlyAllowedFields([
+             !data.keys().hasAny(['isAdmin', 'role', 'roles', 'permissions']) &&
+             data.keys().hasOnly([
                'name',
                'degree',
                'branch',
@@ -208,78 +166,73 @@ service cloud.firestore {
                'displayName',
                'photoURL'
              ]) &&
-             (!('name' in data) || isValidString(data.name, 120)) &&
-             (!('degree' in data) || isValidString(data.degree, 150)) &&
-             (!('branch' in data) || isValidString(data.branch, 150)) &&
-             (!('skills' in data) || isValidBoundedList(data.skills, 100)) &&
-             (!('interests' in data) || isValidBoundedList(data.interests, 100)) &&
-             (!('preferredTechnologies' in data) || isValidBoundedList(data.preferredTechnologies, 100)) &&
-             (!('experienceLevel' in data) || isValidString(data.experienceLevel, 80)) &&
-             (!('availableDuration' in data) || isValidString(data.availableDuration, 80)) &&
-             (!('preferredDifficulty' in data) || isValidString(data.preferredDifficulty, 80)) &&
+             (!('name' in data) || (data.name is string && data.name.size() <= 120)) &&
+             (!('degree' in data) || (data.degree is string && data.degree.size() <= 150)) &&
+             (!('branch' in data) || (data.branch is string && data.branch.size() <= 150)) &&
+             (!('skills' in data) || (data.skills is list && data.skills.size() <= 100)) &&
+             (!('interests' in data) || (data.interests is list && data.interests.size() <= 100)) &&
+             (!('preferredTechnologies' in data) || (data.preferredTechnologies is list && data.preferredTechnologies.size() <= 100)) &&
+             (!('experienceLevel' in data) || (data.experienceLevel is string && data.experienceLevel.size() <= 80)) &&
+             (!('availableDuration' in data) || (data.availableDuration is string && data.availableDuration.size() <= 80)) &&
+             (!('preferredDifficulty' in data) || (data.preferredDifficulty is string && data.preferredDifficulty.size() <= 80)) &&
              (!('updatedAt' in data) || isValidTimestampValue(data.updatedAt)) &&
              (!('createdAt' in data) || isValidTimestampValue(data.createdAt)) &&
              (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
              (!('email' in data) || isValidEmail(data.email)) &&
-             (!('displayName' in data) || isValidString(data.displayName, 120)) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
              (!('photoURL' in data) || isValidUrl(data.photoURL));
     }
 
-    function isValidProjectCore(data, userId) {
-      return data.keys().hasAll(['title', 'status']) &&
-             (!('id' in data) || isValidNonEmptyString(data.id, 128)) &&
-             isValidNonEmptyString(data.title, 300) &&
-             (!('description' in data) || isValidString(data.description, 15000)) &&
-             (!('problemStatement' in data) || isValidString(data.problemStatement, 15000)) &&
-             (!('domain' in data) || isValidString(data.domain, 150)) &&
-             (!('difficulty' in data) || isValidString(data.difficulty, 80)) &&
-             (!('timeline' in data) || isValidString(data.timeline, 120)) &&
-             (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
-             (!('userId' in data) || (data.userId is string && data.userId == userId));
-    }
-
-    function isValidProjectBlueprint(data) {
-      return (!('objectives' in data) || isBounded(data.objectives, 10000, 50, 30)) &&
-             (!('targetUsers' in data) || isBounded(data.targetUsers, 10000, 50, 30)) &&
-             (!('features' in data) || isBounded(data.features, 15000, 100, 30)) &&
-             (!('advancedFeatures' in data) || isBounded(data.advancedFeatures, 15000, 100, 30)) &&
-             (!('technologyStack' in data) || isBounded(data.technologyStack, 10000, 100, 30)) &&
-             (!('aiTechniques' in data) || isBounded(data.aiTechniques, 10000, 50, 30)) &&
-             (!('datasetSuggestions' in data) || isBounded(data.datasetSuggestions, 15000, 50, 30)) &&
-             (!('architecture' in data) || isBounded(data.architecture, 25000, 50, 40)) &&
-             (!('developmentRoadmap' in data) || isBounded(data.developmentRoadmap, 25000, 50, 40)) &&
-             (!('testingStrategy' in data) || isBounded(data.testingStrategy, 15000, 50, 30)) &&
-             (!('deploymentStrategy' in data) || isBounded(data.deploymentStrategy, 15000, 50, 30)) &&
-             (!('futureImprovements' in data) || isBounded(data.futureImprovements, 15000, 50, 30)) &&
-             (!('risks' in data) || isBounded(data.risks, 15000, 50, 30)) &&
-             (!('nonFunctionalRequirements' in data) || isBounded(data.nonFunctionalRequirements, 15000, 50, 30)) &&
-             (!('modules' in data) || isBounded(data.modules, 20000, 50, 40)) &&
-             (!('databaseDesign' in data) || isBounded(data.databaseDesign, 20000, 50, 40)) &&
-             (!('aiMlPipeline' in data) || isBounded(data.aiMlPipeline, 20000, 50, 40)) &&
-             (!('feasibility' in data) || isBounded(data.feasibility, 15000, 50, 30));
-    }
-
-    function isValidProjectTracking(data) {
-      return data.status is string &&
-             data.status in ['Idea', 'Planning', 'Development', 'Testing', 'Completed'] &&
-             (!('completedTasks' in data) ||
-               ((data.completedTasks is list || data.completedTasks is map) &&
-                data.completedTasks.size() <= 300)) &&
-             (!('progressPercent' in data) ||
-               (data.progressPercent is number &&
-                data.progressPercent >= 0 &&
-                data.progressPercent <= 100)) &&
+    // Keep project validation flat (avoid nested per-field helper calls) so a
+    // full 33-field blueprint save stays well under Firestore's 1,000-expression
+    // evaluation budget per write.
+    function isValidProject(data, userId) {
+      return !data.keys().hasAny(['isAdmin', 'role', 'roles', 'permissions']) &&
+             data.keys().hasOnly([
+               'id', 'title', 'status', 'description', 'problemStatement',
+               'objectives', 'targetUsers', 'features', 'advancedFeatures',
+               'technologyStack', 'aiTechniques', 'datasetSuggestions',
+               'architecture', 'developmentRoadmap', 'testingStrategy',
+               'deploymentStrategy', 'difficulty', 'timeline',
+               'futureImprovements', 'risks', 'nonFunctionalRequirements',
+               'modules', 'databaseDesign', 'aiMlPipeline', 'feasibility',
+               'completedTasks', 'progressPercent', 'domain',
+               'savedAt', 'createdAt', 'updatedAt', 'uid', 'userId'
+             ]) &&
+             data.keys().hasAll(['title', 'status']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
+             data.status is string && data.status in ['Idea', 'Planning', 'Development', 'Testing', 'Completed'] &&
+             (!('id' in data) || (data.id is string && data.id.size() > 0 && data.id.size() <= 128)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 15000)) &&
+             (!('problemStatement' in data) || (data.problemStatement is string && data.problemStatement.size() <= 15000)) &&
+             (!('domain' in data) || (data.domain is string && data.domain.size() <= 150)) &&
+             (!('difficulty' in data) || (data.difficulty is string && data.difficulty.size() <= 80)) &&
+             (!('timeline' in data) || (data.timeline is string && data.timeline.size() <= 120)) &&
+             (!('progressPercent' in data) || (data.progressPercent is number && data.progressPercent >= 0 && data.progressPercent <= 100)) &&
+             (!('completedTasks' in data) || (data.completedTasks is list && data.completedTasks.size() <= 300) || (data.completedTasks is map && data.completedTasks.keys().size() <= 300)) &&
              (!('savedAt' in data) || isValidTimestampValue(data.savedAt)) &&
              (!('createdAt' in data) || isValidTimestampValue(data.createdAt)) &&
-             (!('updatedAt' in data) || isValidTimestampValue(data.updatedAt));
-    }
-
-    function isValidProject(data, userId) {
-      return data.keys().size() <= 60 &&
-             !data.keys().hasAny(['isAdmin', 'role', 'roles', 'permissions']) &&
-             isValidProjectCore(data, userId) &&
-             isValidProjectBlueprint(data) &&
-             isValidProjectTracking(data);
+             (!('updatedAt' in data) || isValidTimestampValue(data.updatedAt)) &&
+             (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+             (!('userId' in data) || (data.userId is string && data.userId == userId)) &&
+             (!('architecture' in data) || (data.architecture is string && data.architecture.size() <= 25000)) &&
+             (!('deploymentStrategy' in data) || (data.deploymentStrategy is string && data.deploymentStrategy.size() <= 15000)) &&
+             (!('feasibility' in data) || (data.feasibility is map && data.feasibility.keys().size() <= 30)) &&
+             (!('objectives' in data) || (data.objectives is list && data.objectives.size() <= 50)) &&
+             (!('targetUsers' in data) || (data.targetUsers is list && data.targetUsers.size() <= 50)) &&
+             (!('features' in data) || (data.features is list && data.features.size() <= 100)) &&
+             (!('advancedFeatures' in data) || (data.advancedFeatures is list && data.advancedFeatures.size() <= 100)) &&
+             (!('technologyStack' in data) || (data.technologyStack is list && data.technologyStack.size() <= 100)) &&
+             (!('aiTechniques' in data) || (data.aiTechniques is list && data.aiTechniques.size() <= 50)) &&
+             (!('datasetSuggestions' in data) || (data.datasetSuggestions is list && data.datasetSuggestions.size() <= 50)) &&
+             (!('developmentRoadmap' in data) || (data.developmentRoadmap is list && data.developmentRoadmap.size() <= 50)) &&
+             (!('testingStrategy' in data) || (data.testingStrategy is list && data.testingStrategy.size() <= 50)) &&
+             (!('futureImprovements' in data) || (data.futureImprovements is list && data.futureImprovements.size() <= 50)) &&
+             (!('risks' in data) || (data.risks is list && data.risks.size() <= 50)) &&
+             (!('nonFunctionalRequirements' in data) || (data.nonFunctionalRequirements is list && data.nonFunctionalRequirements.size() <= 50)) &&
+             (!('modules' in data) || (data.modules is list && data.modules.size() <= 50)) &&
+             (!('databaseDesign' in data) || (data.databaseDesign is list && data.databaseDesign.size() <= 50)) &&
+             (!('aiMlPipeline' in data) || (data.aiMlPipeline is list && data.aiMlPipeline.size() <= 50));
     }
 
     function isValidChatMessageList(messages) {
@@ -287,8 +240,16 @@ service cloud.firestore {
     }
 
     function isValidChatSession(data, userId) {
-      return data.keys().size() <= 8 &&
-             !data.keys().hasAny(['isAdmin', 'role', 'roles', 'permissions']) &&
+      return !data.keys().hasAny(['isAdmin', 'role', 'roles', 'permissions']) &&
+             data.keys().hasOnly([
+               'chatId',
+               'projectId',
+               'projectTitle',
+               'userId',
+               'messages',
+               'createdAt',
+               'updatedAt'
+             ]) &&
              (!('chatId' in data) || isValidNonEmptyString(data.chatId, 128)) &&
              (!('projectId' in data) || isValidNonEmptyString(data.projectId, 128)) &&
              (!('projectTitle' in data) || isValidString(data.projectTitle, 300)) &&
@@ -345,6 +306,7 @@ service cloud.firestore {
 
         allow update: if isOwner(userId) &&
                          isImmutableIfSet('chatId') &&
+                         isImmutableIfSet('userId') &&
                          isImmutableIfSet('createdAt') &&
                          isValidChatSession(request.resource.data, userId);
 
