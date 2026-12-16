@@ -14,11 +14,13 @@ const DURATIONS = ['1–2 months', '3–4 months', '5–6 months', '6–8 months
 const DIFFICULTIES: DifficultyTier[] = ['Beginner', 'Intermediate', 'Advanced'];
 
 function TagInput({
+  id,
   label,
   tags,
   placeholder,
   onChange,
 }: {
+  id: string;
   label: string;
   tags: string[];
   placeholder: string;
@@ -37,9 +39,12 @@ function TagInput({
 
   return (
     <div>
-      <label className="mb-1.5 block text-xs font-medium text-[#1B1E4A]">{label}</label>
+      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-[#1B1E4A]">
+        {label}
+      </label>
       <div className="flex gap-2">
         <input
+          id={id}
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -50,7 +55,7 @@ function TagInput({
             }
           }}
           placeholder={placeholder}
-          className="flex-1 rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3 py-2 text-sm text-[#1B1E4A] placeholder-[#AFAEA2] focus:border-[#1B1E4A] focus:bg-white"
+          className="flex-1 rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3 py-2 text-sm text-[#1B1E4A] placeholder-[#686979] focus:border-[#1B1E4A] focus:bg-white"
         />
         <button
           type="button"
@@ -88,31 +93,36 @@ export function StudentProfileModal({ isOpen, onClose }: StudentProfileModalProp
   const { user, studentProfile, saveProfile } = useAuth();
   const { showToast } = useToast();
 
-  const [name, setName] = useState('');
-  const [degree, setDegree] = useState('B.Tech / B.E.');
-  const [branch, setBranch] = useState('Computer Science & Engineering');
-  const [skills, setSkills] = useState<string[]>([]);
-  const [interests, setInterests] = useState<string[]>([]);
-  const [preferredTechnologies, setPreferredTechnologies] = useState<string[]>([]);
-  const [experienceLevel, setExperienceLevel] = useState('Intermediate');
-  const [availableDuration, setAvailableDuration] = useState('3–4 months');
-  const [preferredDifficulty, setPreferredDifficulty] = useState<DifficultyTier>('Intermediate');
+  const [name, setName] = useState(() => studentProfile?.name || user?.displayName || '');
+  const [degree, setDegree] = useState(() => studentProfile?.degree || 'B.Tech / B.E.');
+  const [branch, setBranch] = useState(
+    () => studentProfile?.branch || 'Computer Science & Engineering'
+  );
+  const [skills, setSkills] = useState<string[]>(() => studentProfile?.skills || []);
+  const [interests, setInterests] = useState<string[]>(() => studentProfile?.interests || []);
+  const [preferredTechnologies, setPreferredTechnologies] = useState<string[]>(
+    () => studentProfile?.preferredTechnologies || []
+  );
+  const [experienceLevel, setExperienceLevel] = useState(
+    () => studentProfile?.experienceLevel || 'Intermediate'
+  );
+  const [availableDuration, setAvailableDuration] = useState(
+    () => studentProfile?.availableDuration || '3–4 months'
+  );
+  const [preferredDifficulty, setPreferredDifficulty] = useState<DifficultyTier>(
+    () => studentProfile?.preferredDifficulty || 'Intermediate'
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
-    setName(studentProfile?.name || user?.displayName || '');
-    setDegree(studentProfile?.degree || 'B.Tech / B.E.');
-    setBranch(studentProfile?.branch || 'Computer Science & Engineering');
-    setSkills(studentProfile?.skills || []);
-    setInterests(studentProfile?.interests || []);
-    setPreferredTechnologies(studentProfile?.preferredTechnologies || []);
-    setExperienceLevel(studentProfile?.experienceLevel || 'Intermediate');
-    setAvailableDuration(studentProfile?.availableDuration || '3–4 months');
-    setPreferredDifficulty(studentProfile?.preferredDifficulty || 'Intermediate');
-    setError(null);
-  }, [isOpen, studentProfile, user]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -167,7 +177,7 @@ export function StudentProfileModal({ isOpen, onClose }: StudentProfileModalProp
           type="button"
           onClick={onClose}
           aria-label="Close profile modal"
-          className="absolute top-4 right-4 rounded-md p-1.5 text-[#686979] hover:bg-[#EFEEE8] hover:text-[#1B1E4A]"
+          className="absolute top-4 right-4 rounded-md p-2 text-[#686979] hover:bg-[#EFEEE8] hover:text-[#1B1E4A]"
         >
           <X className="h-4 w-4" />
         </button>
@@ -186,7 +196,10 @@ export function StudentProfileModal({ isOpen, onClose }: StudentProfileModalProp
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-[#D21319]/40 bg-[#D21319]/5 p-3 text-xs text-[#D21319]">
+          <div
+            role="alert"
+            className="mb-4 rounded-lg border border-[#D21319]/40 bg-[#D21319]/5 p-3 text-xs text-[#D21319]"
+          >
             {error}
           </div>
         )}
@@ -203,7 +216,7 @@ export function StudentProfileModal({ isOpen, onClose }: StudentProfileModalProp
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Priya Nair"
-                className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3 py-2 text-sm text-[#1B1E4A] focus:border-[#1B1E4A] focus:bg-white"
+                className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3 py-2 text-sm text-[#1B1E4A] placeholder-[#686979] focus:border-[#1B1E4A] focus:bg-white"
               />
             </div>
             <div>
@@ -216,7 +229,7 @@ export function StudentProfileModal({ isOpen, onClose }: StudentProfileModalProp
                 value={degree}
                 onChange={(e) => setDegree(e.target.value)}
                 placeholder="B.Tech / B.S. / M.Sc."
-                className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3 py-2 text-sm text-[#1B1E4A] focus:border-[#1B1E4A] focus:bg-white"
+                className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3 py-2 text-sm text-[#1B1E4A] placeholder-[#686979] focus:border-[#1B1E4A] focus:bg-white"
               />
             </div>
             <div>
@@ -229,12 +242,13 @@ export function StudentProfileModal({ isOpen, onClose }: StudentProfileModalProp
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
                 placeholder="Computer Science"
-                className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3 py-2 text-sm text-[#1B1E4A] focus:border-[#1B1E4A] focus:bg-white"
+                className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-3 py-2 text-sm text-[#1B1E4A] placeholder-[#686979] focus:border-[#1B1E4A] focus:bg-white"
               />
             </div>
           </div>
 
           <TagInput
+            id="prof-skills"
             label="Technical Skills"
             tags={skills}
             placeholder="e.g. Python, React, SQL (press Enter)"
@@ -242,6 +256,7 @@ export function StudentProfileModal({ isOpen, onClose }: StudentProfileModalProp
           />
 
           <TagInput
+            id="prof-interests"
             label="Academic & Research Interests"
             tags={interests}
             placeholder="e.g. Medical Imaging, Edge AI, FinTech (press Enter)"
@@ -249,6 +264,7 @@ export function StudentProfileModal({ isOpen, onClose }: StudentProfileModalProp
           />
 
           <TagInput
+            id="prof-tech"
             label="Preferred Frameworks & Libraries"
             tags={preferredTechnologies}
             placeholder="e.g. PyTorch, FastAPI, Next.js, Docker (press Enter)"

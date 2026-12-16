@@ -1,0 +1,38 @@
+name: CI Audit & Quality Checks
+
+on:
+  push:
+    branches: [main, 'audit/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: ESLint code & accessibility audit
+        run: npm run lint
+
+      - name: Run Vitest unit & component tests
+        run: npm test
+
+      - name: Production Vite build
+        run: npm run build
+
+      - name: Security dependency audit (high/critical)
+        run: npm audit --omit=dev --audit-level=critical

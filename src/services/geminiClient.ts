@@ -205,8 +205,11 @@ export function sanitizeProjectIdea(
       ? crypto.randomUUID().slice(0, 8)
       : Math.random().toString(36).slice(2, 10);
 
+  const rawId = asString(obj.id, `proj-${Date.now()}-${uniqueSuffix}`);
+  const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128) || `proj-${Date.now()}-${uniqueSuffix}`;
+
   return {
-    id: asString(obj.id, `proj-${Date.now()}-${uniqueSuffix}`),
+    id: safeId,
     title: asString(obj.title, 'Untitled Capstone Project'),
     description: asString(
       obj.description,
@@ -269,11 +272,25 @@ export function sanitizeProjectIdea(
 }
 
 export async function generateCapstoneIdeas(input: IdeaGeneratorInput): Promise<ProjectIdea[]> {
-  const response = await fetch('/api/generate-ideas', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 60_000);
+
+  let response: Response;
+  try {
+    response = await fetch('/api/generate-ideas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Request timed out while generating project ideas. Please retry.');
+    }
+    throw new Error('Network error while contacting the idea generator API.');
+  } finally {
+    window.clearTimeout(timeout);
+  }
 
   const payload = (await response.json().catch(() => ({}))) as {
     ideas?: unknown[];
@@ -303,11 +320,25 @@ export async function askProjectMentor(params: {
   message: string;
   history: ChatMessage[];
 }): Promise<string> {
-  const response = await fetch('/api/mentor-chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 45_000);
+
+  let response: Response;
+  try {
+    response = await fetch('/api/mentor-chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('AI mentor request timed out. Please try again.');
+    }
+    throw new Error('Network error while contacting the AI mentor API.');
+  } finally {
+    window.clearTimeout(timeout);
+  }
 
   const payload = (await response.json().catch(() => ({}))) as {
     reply?: string;

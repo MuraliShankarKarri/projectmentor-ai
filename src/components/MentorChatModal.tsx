@@ -30,11 +30,37 @@ const SUGGESTED_PROMPTS = [
   'What if I have only 2 months?',
 ];
 
+function loadChatHistory(storageKey: string): ChatMessage[] {
+  try {
+    const saved = window.localStorage.getItem(storageKey);
+    if (saved) {
+      const parsed = JSON.parse(saved) as ChatMessage[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // Ignore malformed localStorage
+  }
+  return [];
+}
+
+function createChatMessage(role: 'user' | 'assistant', content: string): ChatMessage {
+  const uid =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${role}-${Math.random().toString(36).slice(2, 10)}`;
+  return {
+    id: `msg-${uid}`,
+    role,
+    content,
+    timestamp: new Date().toISOString(),
+  };
+}
+
 export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalProps) {
   const { studentProfile } = useAuth();
   const storageKey = `mentor_chat_${project.id}`;
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => loadChatHistory(storageKey));
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,22 +70,12 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
 
   useEffect(() => {
     if (!isOpen) return;
-    setError(null);
-    setConfirmClear(false);
-    try {
-      const saved = window.localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved) as ChatMessage[];
-        if (Array.isArray(parsed)) {
-          setMessages(parsed);
-          return;
-        }
-      }
-    } catch {
-      // Ignore malformed localStorage
-    }
-    setMessages([]);
-  }, [isOpen, storageKey]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -78,12 +94,7 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
     if (!trimmed || loading) return;
 
     setError(null);
-    const userMsg: ChatMessage = {
-      id: `msg-${Date.now()}-u`,
-      role: 'user',
-      content: trimmed,
-      timestamp: new Date().toISOString(),
-    };
+    const userMsg = createChatMessage('user', trimmed);
 
     const nextMessages = [...messages, userMsg];
     setMessages(nextMessages);
@@ -98,12 +109,7 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
         history: messages,
       });
 
-      const assistantMsg: ChatMessage = {
-        id: `msg-${Date.now()}-a`,
-        role: 'assistant',
-        content: reply,
-        timestamp: new Date().toISOString(),
-      };
+      const assistantMsg = createChatMessage('assistant', reply);
       setMessages([...nextMessages, assistantMsg]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to reach AI Mentor.';
@@ -189,7 +195,7 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
               type="button"
               onClick={onClose}
               aria-label="Close AI Mentor"
-              className="rounded-md border border-[#AFAEA2]/30 p-1.5 text-[#EFEEE8] hover:text-white"
+              className="rounded-md border border-[#AFAEA2]/30 p-2 text-[#EFEEE8] hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -282,7 +288,10 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
 
         {/* Inline Error Banner */}
         {error && (
-          <div className="mx-5 mb-2 flex items-center gap-2 rounded-lg border border-[#D21319]/40 bg-[#D21319]/5 px-3.5 py-2 text-xs text-[#D21319]">
+          <div
+            role="alert"
+            className="mx-5 mb-2 flex items-center gap-2 rounded-lg border border-[#D21319]/40 bg-[#D21319]/5 px-3.5 py-2 text-xs text-[#D21319]"
+          >
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span className="flex-1">{error}</span>
           </div>
@@ -314,8 +323,9 @@ export function MentorChatModal({ isOpen, onClose, project }: MentorChatModalPro
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            aria-label="Message for AI Mentor"
             placeholder="Ask about database schema, model training, deployment, or viva defense..."
-            className="flex-1 rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-4 py-2.5 text-sm text-[#1B1E4A] placeholder-[#AFAEA2] focus:border-[#1B1E4A] focus:bg-white"
+            className="flex-1 rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] px-4 py-2.5 text-sm text-[#1B1E4A] placeholder-[#686979] focus:border-[#1B1E4A] focus:bg-white"
           />
           <button
             type="submit"

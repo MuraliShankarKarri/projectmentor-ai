@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://projectmentor-ai-delta.vercel.app/sitemap.xml

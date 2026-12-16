@@ -370,7 +370,7 @@ export function MyProjectsView({
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search title, domain, difficulty..."
                     aria-label="Search saved projects"
-                    className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] py-2 pr-3 pl-8 text-xs text-[#1B1E4A] placeholder-[#AFAEA2] focus:border-[#1B1E4A] focus:bg-white"
+                    className="w-full rounded-lg border border-[#E5E3DA] bg-[#F7F6F1] py-2 pr-3 pl-8 text-xs text-[#1B1E4A] placeholder-[#686979] focus:border-[#1B1E4A] focus:bg-white"
                   />
                 </div>
               </div>
@@ -596,7 +596,7 @@ export function MyProjectsView({
                             </button>
                             <div className="text-[11px] text-[#686979]">{act.summary}</div>
                           </div>
-                          <span className="shrink-0 font-mono text-[11px] text-[#AFAEA2]">
+                          <span className="shrink-0 font-mono text-[11px] text-[#686979]">
                             {formatDate(act.timestamp)}
                           </span>
                         </li>
